@@ -1,518 +1,686 @@
 (() => {
-  const $ = (selector, root = document) => root.querySelector(selector);
-  const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-  const state = {
-    route: localStorage.getItem("marnusgrade-age-ok") === "1" ? "home" : "welcome",
-    tab: "home", filter: "Все", search: "", balance: 12450, withdrawable: 10450,
-    bonus: 2000, adminId: null, live: false, ready: false, banned: false,
-    method: "CryptoBot", amount: 1000, bonusOn: true, mult: 2, bet: 1000, withdrawType: "Реквизиты",
-    betType: "Чётное", toastTimer: 0, busy: false, profileName: "Игрок",
-  };
+  "use strict";
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
-  const games = [
-    { title: "Апгрейд", art: "×2", desc: "Повысь свою ставку", route: "upgrade", category: "Оригинальные" },
-    { title: "Crash", art: "↗", desc: "Успей забрать", route: "crash", category: "Оригинальные" },
-    { title: "Mines", art: "×5", desc: "Найди свой множитель", route: "mines", category: "Оригинальные" },
-    { title: "Рулетка", art: "36", desc: "Один спин — один шанс", route: "roulette", category: "Оригинальные" },
-  ];
-  const icons = {
-    home: '<svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg>',
-    games: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="6" height="6"/><rect x="15" y="3" width="6" height="6"/><rect x="3" y="15" width="6" height="6"/><rect x="15" y="15" width="6" height="6"/></svg>',
-    bonuses: '<svg viewBox="0 0 24 24"><path d="M20 12v9H4v-9M2 7h20v5H2zM12 7v14"/><path d="M12 7H7.5a2.5 2.5 0 1 1 2.5-2.5C10 6 12 7 12 7Zm0 0h4.5A2.5 2.5 0 1 0 14 4.5C14 6 12 7 12 7Z"/></svg>',
-    wallet: '<svg viewBox="0 0 24 24"><path d="M4 6.5h15a2 2 0 0 1 2 2V20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14v4"/><path d="M16 12h5v5h-5a2.5 2.5 0 0 1 0-5Z"/><path d="M17 14.5h.01"/></svg>',
-    profile: '<svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg>',
+
+  const S = {
+    route: localStorage.getItem("marnusgrade-age-ok") === "1" ? "home" : "welcome",
+    tab: "home", ready: false, gate: false, me: null, cfg: null,
+    balance: 0, withdrawable: 0, bonusLocked: 0,
+    bet: 100, filter: "Все", search: "", histFilter: "Все",
+    up: { mult: 2, busy: false, result: null },
+    cr: { view: null, recent: [], t0: 0, busy: false, auto: "", poll: 0, raf: 0 },
+    mn: { view: null, busy: false, count: 3 },
+    rl: { pick: "red", busy: false, result: null, last: [] },
+    sl: { reels: ["🍒", "🍋", "🔔"], busy: false, result: null },
+    wal: null, hist: { items: [], more: false, loading: false }, bonus: null, ref: null, fair: null,
+    dep: { method: null, amount: 1000, bonus: true, created: null, poll: 0 },
+    wd: { type: "requisites", details: "", amount: 1000 },
+    toastTimer: 0, token: 0,
   };
-  const nav = [
-    ["home", "Главная"], ["games", "Игры"], ["bonuses", "Бонусы"],
-    ["wallet", "Кошелёк"], ["profile", "Профиль"],
-  ];
-  const fmt = (n) => Math.max(0, Math.floor(Number(n) || 0)).toLocaleString("ru-RU");
-  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[c]));
+
+  // ---------- утилиты ----------
+  const fmt = (n) => Math.floor(Number(n) || 0).toLocaleString("ru-RU");
   const money = (n) => `${fmt(n)} ₽`;
-  const head = (title, sub, help = false) =>
-    `<header class="page-head"><h1 class="page-title">${title}</h1><p class="page-subtitle">${sub}</p>${help ? '<button class="text-link" data-action="help" aria-label="Справка">?</button>' : ""}</header>`;
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const mult2 = (m) => (Math.floor(Number(m) * 100) / 100).toFixed(2);
+  const dt = (iso) => new Date(iso).toLocaleString("ru-RU", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+  const toast = (m) => {
+    const el = $("#toast"); el.textContent = m; el.classList.add("show");
+    clearTimeout(S.toastTimer); S.toastTimer = setTimeout(() => el.classList.remove("show"), 3400);
+  };
+  async function api(path, body) {
+    const r = await fetch(path, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { "Content-Type": "application/json", "X-Init-Data": tg ? tg.initData : "" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(d.error || "Не удалось выполнить запрос"); e.status = r.status; throw e; }
+    return d;
+  }
+  const setBalance = (b) => { if (b == null) return; S.balance = Number(b); $("#headerBalance").textContent = money(S.balance); };
+  const cfg = () => S.cfg;
+  const clampBet = () => {
+    const c = cfg(); if (!c) return;
+    S.bet = Math.max(c.min_bet, Math.min(c.max_bet, Math.floor(Number(S.bet) || c.min_bet)));
+  };
+  const openLink = (url) => {
+    try {
+      if (tg && /^https:\/\/t\.me\//.test(url) && tg.openTelegramLink) tg.openTelegramLink(url);
+      else if (tg && tg.openLink) tg.openLink(url); else window.open(url, "_blank");
+    } catch (_) { window.open(url, "_blank"); }
+  };
+  const act = async (fn) => { try { return await fn(); } catch (e) { if (e.status === 401) { S.gate = true; render(); } else toast(e.message); } };
+
+  // ---------- общие блоки ----------
+  const head = (title, sub) => `<header class="page-head"><h1 class="page-title">${title}</h1><p class="page-subtitle">${sub}</p></header>`;
   const section = (title, action = "", route = "") =>
     `<div class="section-heading"><h2>${title}</h2>${action ? `<button data-route="${route}">${action}</button>` : ""}</div>`;
-  const gameCard = (game, tall = false) =>
-    `<button class="game-card ${game.title === "Апгрейд" ? "light" : ""}" data-route="${game.route}" style="${tall ? "" : ""}">
-      <span class="game-art">${game.art}</span><span class="game-name">${game.title}</span><span class="game-desc">${game.desc}</span>
-    </button>`;
-  const roundDial = (chance = 45, label = "шанс успеха") => {
+  const games = [
+    { title: "Апгрейд", art: "×2", desc: "Повысь свою ставку", route: "upgrade" },
+    { title: "Crash", art: "↗", desc: "Успей забрать", route: "crash" },
+    { title: "Mines", art: "×5", desc: "Найди свой множитель", route: "mines" },
+    { title: "Рулетка", art: "36", desc: "Один спин — один шанс", route: "roulette" },
+    { title: "Слоты", art: "777", desc: "Три барабана, одна линия", route: "slots", cat: "Слоты" },
+  ];
+  const GAME_ROUTES = ["upgrade", "crash", "mines", "roulette", "slots"];
+  const gameCard = (g) => `<button class="game-card ${g.title === "Апгрейд" ? "light" : ""}" data-route="${g.route}">
+    <span class="game-art">${g.art}</span><span class="game-name">${g.title}</span><span class="game-desc">${g.desc}</span></button>`;
+  const dial = (chance, label = "шанс успеха") => {
     const c = 2 * Math.PI * 83;
-    const center = label === "MarnusGrade"
-      ? '<img class="dial-logo" src="./marnusgrade-mark.png" alt="MarnusGrade">'
-      : `<strong>${chance}%</strong><small>${label}</small>`;
-    return `<div class="round-center"><div class="dial" aria-label="${chance}%">
-      <svg viewBox="0 0 220 220" aria-hidden="true">
-        <circle class="dial-track" cx="110" cy="110" r="83"/>
-        <circle class="dial-glow" cx="110" cy="110" r="63"/>
-        <circle class="dial-arc" cx="110" cy="110" r="83" stroke-dasharray="${chance / 100 * c} ${c}"/>
-        <circle cx="110" cy="110" r="105" fill="none" stroke="#555" stroke-width="1" stroke-dasharray="1 6"/>
-      </svg><div class="dial-center">${center}</div>
-    </div></div>`;
+    const center = label === "MarnusGrade" ? '<img class="dial-logo" src="./marnusgrade-mark.png" alt="MarnusGrade">' : `<strong>${chance}%</strong><small>${label}</small>`;
+    return `<div class="round-center"><div class="dial"><svg viewBox="0 0 220 220" aria-hidden="true">
+      <circle class="dial-track" cx="110" cy="110" r="83"/><circle class="dial-glow" cx="110" cy="110" r="63"/>
+      <circle class="dial-arc" cx="110" cy="110" r="83" stroke-dasharray="${(chance / 100) * c} ${c}"/>
+      <circle cx="110" cy="110" r="105" fill="none" stroke="#555" stroke-width="1" stroke-dasharray="1 6"/></svg>
+      <div class="dial-center">${center}</div></div></div>`;
   };
-  const betInput = (initial = state.bet) => `<div class="input-box"><input data-input="bet" type="number" inputmode="numeric" min="1" value="${initial}" aria-label="Сумма ставки"><div class="quick-inline">
-    <button data-action="bet-half">½</button><button data-action="bet-double">×2</button><button data-action="bet-max">MAX</button>
-  </div></div>`;
-  const betTools = () => `<label class="section-label">Сумма ставки</label>${betInput()}`;
-  const toast = (message) => {
-    const el = $("#toast");
-    el.textContent = message;
-    el.classList.add("show");
-    clearTimeout(state.toastTimer);
-    state.toastTimer = setTimeout(() => el.classList.remove("show"), 3200);
-  };
-  const navigate = (route) => {
-    state.route = route;
-    if (nav.some(([key]) => key === route)) state.tab = route;
-    else if (["upgrade", "crash", "mines", "roulette"].includes(route)) state.tab = "games";
-    else if (["deposit", "withdraw", "history"].includes(route)) state.tab = "wallet";
-    else if (["friends"].includes(route)) state.tab = "bonuses";
-    else if (["security", "support"].includes(route)) state.tab = "profile";
-    render();
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  };
-  const renderNav = () => {
-    $("#bottomNav").innerHTML = nav.map(([id, label]) =>
-      `<button class="nav-item ${state.tab === id ? "active" : ""}" data-route="${id}" aria-current="${state.tab === id ? "page" : "false"}">
-        <span class="nav-icon">${icons[id]}</span><small>${label}</small>
-      </button>`).join("");
-  };
-  const originalGames = () => `<div class="game-grid">${games.map((g) => gameCard(g)).join("")}</div>`;
+  const betTools = (disabled = false) => `<label class="section-label">Сумма ставки</label>
+    <div class="input-box"><input id="betInput" data-input="bet" type="number" inputmode="numeric" min="${cfg().min_bet}" value="${S.bet}" ${disabled ? "disabled" : ""} aria-label="Сумма ставки">
+    <div class="quick-inline"><button data-action="bet-half" ${disabled ? "disabled" : ""}>½</button><button data-action="bet-double" ${disabled ? "disabled" : ""}>×2</button><button data-action="bet-max" ${disabled ? "disabled" : ""}>MAX</button></div></div>
+    <p class="form-help">От ${money(cfg().min_bet)} до ${money(cfg().max_bet)}</p>`;
+  const resultCard = (r) => r ? `<div class="result-card ${r.win ? "win" : "lose"}"><strong>${esc(r.title)}</strong><small>${esc(r.sub || "")}</small></div>` : "";
+  const listRow = (icon, title, sub, amount, plus) =>
+    `<div class="list-card"><span class="list-icon">${icon}</span><div class="list-copy"><strong>${esc(title)}</strong><small>${esc(sub)}</small></div><strong class="list-amount ${plus ? "plus" : ""}">${esc(amount)}</strong></div>`;
 
+  // ---------- главная и список игр ----------
   function home() {
+    const b = cfg().bonus;
     return `${head("Игра начинается здесь", "Твой ход. Твои правила.")}
       <button class="hero" data-route="deposit" style="width:100%;text-align:left">
         <span class="hero-eyebrow">Бонус к депозиту</span><h2>Больше игры.<br>Больше моментов.</h2>
-        <span class="chip-light">Бонус +100%</span><img class="hero-mark" src="./marnusgrade-mark.png" alt="">
-      </button>
-      ${section("Оригинальные игры", "Все →", "games")}${originalGames()}
-      <div class="recent-win"><span class="arrow">↗</span><div class="name">alex••• · Апгрейд<small>только что</small></div><strong>+2 400 ₽</strong></div>
+        <span class="chip-light">Бонус +${b.pct}%</span><img class="hero-mark" src="./marnusgrade-mark.png" alt=""></button>
+      ${section("Оригинальные игры", "Все →", "games")}<div class="game-grid">${games.map(gameCard).join("")}</div>
       <p class="minor-note">18+ · Играйте ответственно</p>`;
   }
   function gamesPage() {
     return `<div class="games-page">${head("Все игры", "Найди свой ритм")}
-      <label class="search-box"><span aria-hidden="true">⌕</span><input id="gameSearch" type="search" placeholder="Название игры" value="${esc(state.search)}"></label>
-      <div class="pills">${["Все", "Оригинальные", "Слоты"].map((x) => `<button class="pill ${state.filter === x ? "selected" : ""}" data-filter="${x}">${x}</button>`).join("")}</div>
+      <label class="search-box"><span aria-hidden="true">⌕</span><input id="gameSearch" type="search" placeholder="Название игры" value="${esc(S.search)}"></label>
+      <div class="pills">${["Все", "Оригинальные", "Слоты"].map((x) => `<button class="pill ${S.filter === x ? "selected" : ""}" data-filter="${x}">${x}</button>`).join("")}</div>
       <p class="overline">MARNUSGRADE ORIGINALS</p>
-      <div class="game-grid" id="filteredGames">${games.map((g) => gameCard(g, true)).join("")}</div>
-      <div class="feature-card"><strong>Проверяемая честность</strong><p>Каждый раунд можно проверить в истории</p></div>
-    </div>`;
+      <div class="game-grid" id="filteredGames">${games.map(gameCard).join("")}</div>
+      <button class="wide-card" style="width:100%;margin-top:18px" data-route="fair"><span>Проверяемая честность<small class="sub">Каждый раунд можно перепроверить</small></span><span class="arrow">→</span></button></div>`;
   }
+  function applyGameFilter() {
+    $$("#filteredGames .game-card").forEach((card, i) => {
+      const g = games[i];
+      const okCat = S.filter === "Все" || (S.filter === "Слоты" ? g.cat === "Слоты" : g.cat !== "Слоты");
+      const okSearch = g.title.toLowerCase().includes(S.search.toLowerCase());
+      card.style.display = okCat && okSearch ? "" : "none";
+    });
+  }
+
+  // ---------- Апгрейд ----------
   function upgrade() {
-    const c = Math.min(95, 100 / state.mult * .9);
-    return `${head("Апгрейд", "Больше множитель — ярче момент", true)}
-      ${roundDial(Math.round(c))}<div class="multiplier-row">${[1.5, 2, 5, 10].map((n) =>
-        `<button class="pill ${state.mult === n ? "selected" : ""}" data-mult="${n}">×${n}</button>`).join("")}</div>
-      ${betTools()}<div class="summary-row"><span>Возможный выигрыш</span><strong>${money(state.bet * state.mult)}</strong></div>
-      <button class="primary-btn" data-action="upgrade" ${state.busy ? "disabled" : ""}>${state.busy ? "Проверяем…" : "Апгрейд　→"}</button>
-      <p class="minor-note">Раунд #840 291 · Проверить честность</p>
-      <div class="feature-card" style="margin-top:20px">Последние　 ×2.14　 ×1.03　 ×4.80　 ×1.72</div>`;
+    const u = S.up, opt = cfg().multipliers.find((x) => x.m === u.mult) || cfg().multipliers[0];
+    return `${head("Апгрейд", "Больше множитель — меньше шанс")}
+      ${dial(Math.round(opt.chance))}
+      <div class="multiplier-row">${cfg().multipliers.map((x) => `<button class="pill ${u.mult === x.m ? "selected" : ""}" data-mult="${x.m}">×${x.m}</button>`).join("")}</div>
+      ${betTools(u.busy)}<div class="summary-row"><span>Возможный выигрыш</span><strong id="upWin">${money(S.bet * u.mult)}</strong></div>
+      <button class="primary-btn" data-action="upgrade" ${u.busy ? "disabled" : ""}>${u.busy ? "Проверяем…" : "Апгрейд　→"}</button>
+      ${resultCard(u.result)}<p class="minor-note">Шанс ${opt.chance}% · Результат считает сервер · <a data-route="fair" style="text-decoration:underline">проверить честность</a></p>`;
   }
+  async function playUpgrade() {
+    const u = S.up; if (u.busy) return; clampBet();
+    u.busy = true; render();
+    await act(async () => {
+      const d = await api("/api/game", { game: "upgrade", bet: S.bet, mult: u.mult });
+      setBalance(d.balance);
+      u.result = { win: d.win, title: d.win ? `Выигрыш +${money(d.payout)}` : `Проигрыш −${money(S.bet)}`, sub: `Выпало ${(d.roll * 100).toFixed(2)} при шансе ${(d.chance * 100).toFixed(2)}% · раунд #${d.round}` };
+    });
+    u.busy = false; render();
+  }
+
+  // ---------- Crash ----------
+  const crashMultAt = (ms) => Math.floor(100 * Math.exp((cfg().crash_growth * Math.max(0, ms)) / 1000)) / 100;
   function crash() {
-    return `${head("Crash", "Забери выигрыш до остановки", true)}
-      <div class="pills">${["1.24×", "3.06×", "1.02×", "8.41×", "2.18×"].map((x, i) => `<button class="pill ${i === 3 ? "selected" : ""}">${x}</button>`).join("")}</div>
-      <div class="chart-card"><span class="chart-label">В полёте</span><strong>2.34×</strong>
-        <svg viewBox="0 0 320 120" preserveAspectRatio="none" aria-label="График множителя">
-          <path d="M0 103H320M0 68H320M0 32H320" stroke="#333" fill="none"/>
-          <path d="M3 105 C65 105 110 100 145 87 S195 60 230 42 S280 18 310 0" stroke="#eee" stroke-width="3" fill="none"/>
-          <circle cx="310" cy="0" r="5" fill="#eee"/>
-        </svg><div class="summary-row"><small>0 с</small><small>12 с</small></div>
-      </div>${betTools()}<div class="summary-row"><span>Автовывод</span><strong>×3.00 · включён</strong></div>
-      <button class="primary-btn" data-action="demo-game">Забрать ${money(state.bet * 2.34)}</button>
-      <p class="minor-note">Ваша ставка в текущем раунде · ${money(state.bet)}</p>
-      <div class="summary-row" style="margin-top:34px"><span>В игре</span><strong>128 игроков · 84 200 ₽</strong></div>`;
+    const c = S.cr, v = c.view, active = v && v.status === "active";
+    const finished = v && !active;
+    const label = active ? "В полёте" : finished ? (v.status === "won" ? "Забрано" : "Краш") : "Готов к старту";
+    const big = active ? "1.00×" : finished ? `${mult2(v.status === "won" ? v.mult : v.crash)}×` : "—";
+    const btn = c.busy ? `<button class="primary-btn" disabled>Подождите…</button>`
+      : active ? `<button class="primary-btn" id="crBtn" data-action="cr-cash">Забрать ${money(v.bet)}</button>`
+      : `<button class="primary-btn" data-action="cr-start">Поставить ${money(S.bet)}</button>`;
+    return `${head("Crash", "Забери выигрыш до остановки")}
+      <div class="pills">${(c.recent.length ? c.recent : []).map((x) => `<button class="pill ${x >= 2 ? "selected" : ""}" tabindex="-1">${mult2(x)}×</button>`).join("") || '<span class="form-help">Здесь появятся последние результаты</span>'}</div>
+      <div class="chart-card"><span class="chart-label" id="crLabel">${label}</span><strong id="crMult">${big}</strong>
+        <svg viewBox="0 0 320 120" preserveAspectRatio="none" aria-label="График множителя"><path d="M0 103H320M0 68H320M0 32H320" stroke="#333" fill="none"/>
+        <path id="crPath" d="" stroke="#eee" stroke-width="3" fill="none"/><circle id="crDot" cx="3" cy="105" r="5" fill="#eee" ${active ? "" : 'style="display:none"'}/></svg>
+      </div>
+      ${betTools(active)}
+      <label class="section-label" style="margin-top:12px">Автовывод (необязательно)</label>
+      <div class="input-box"><input id="crAuto" data-input="auto" type="number" step="0.01" min="1.01" placeholder="например 2.00" value="${esc(active ? (v.auto ?? "") : c.auto)}" ${active ? "disabled" : ""}><span>×</span></div>
+      <div style="margin-top:18px">${btn}</div>
+      ${finished ? resultCard({ win: v.status === "won", title: v.status === "won" ? `Выигрыш +${money(v.payout)} (×${mult2(v.mult)})` : `Краш на ×${mult2(v.crash)} · −${money(v.bet)}`, sub: `Раунд #${v.id}` }) : ""}
+      <p class="minor-note">${active ? `Ставка ${money(v.bet)} · раунд #${v.id}` : "Точка краша фиксируется до старта и раскрывается после раунда"}</p>`;
   }
+  function crashFrame() {
+    if (crashDraw()) S.cr.raf = requestAnimationFrame(crashFrame);
+  }
+  function crashDraw() {
+    const c = S.cr, v = c.view;
+    if (!v || v.status !== "active" || S.route !== "crash") return false;
+    const el = performance.now() - c.t0, m = crashMultAt(el);
+    const T = Math.max(8000, el * 1.1), M = Math.max(2, m * 1.15);
+    let d = "", x = 3, y = 105;
+    for (let i = 0; i <= 40; i++) {
+      const t = (el * i) / 40;
+      x = 3 + (t / T) * 307; y = 105 - ((crashMultAt(t) - 1) / (M - 1)) * 105;
+      d += (i ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1);
+    }
+    $("#crPath") && $("#crPath").setAttribute("d", d);
+    const dot = $("#crDot"); if (dot) { dot.setAttribute("cx", x); dot.setAttribute("cy", y); }
+    $("#crMult") && ($("#crMult").textContent = `${mult2(m)}×`);
+    const b = $("#crBtn"); if (b) b.textContent = `Забрать ${money(Math.floor(v.bet * m))}`;
+    return true;
+  }
+  function crashStopLoops() { clearInterval(S.cr.poll); cancelAnimationFrame(S.cr.raf); S.cr.poll = 0; }
+  function crashApply(d) {
+    const c = S.cr, prev = c.view;
+    setBalance(d.balance);
+    if (d.recent) c.recent = d.recent;
+    c.view = d.round;
+    if (d.round && d.round.status === "active") {
+      c.t0 = performance.now() - d.round.elapsed_ms;
+      if (!c.poll) c.poll = setInterval(crashPoll, 700);
+      cancelAnimationFrame(c.raf); c.raf = requestAnimationFrame(crashFrame);
+    } else {
+      crashStopLoops();
+      if (prev && prev.status === "active" && d.round) {
+        toast(d.round.status === "won" ? `Выигрыш +${money(d.round.payout)}` : `Краш на ×${mult2(d.round.crash)}`);
+        api("/api/game", { game: "crash", action: "state" }).then((x) => { c.recent = x.recent || c.recent; if (S.route === "crash") render(); }).catch(() => {});
+      }
+    }
+  }
+  async function crashPoll() {
+    if (S.route !== "crash") return crashStopLoops();
+    try { const d = await api("/api/game", { game: "crash", action: "state" }); crashApply(d); if (!d.round || d.round.status !== "active") render(); } catch (_) {}
+  }
+  async function crashLoad() {
+    await act(async () => { crashApply(await api("/api/game", { game: "crash", action: "state" })); render(); });
+  }
+  async function crashStart() {
+    const c = S.cr; if (c.busy) return; clampBet(); c.busy = true; render();
+    await act(async () => {
+      const auto = c.auto === "" ? null : Number(c.auto);
+      crashApply(await api("/api/game", { game: "crash", action: "start", bet: S.bet, auto }));
+    });
+    c.busy = false; render();
+  }
+  async function crashCash() {
+    const c = S.cr; if (c.busy) return; c.busy = true;
+    await act(async () => { crashApply(await api("/api/game", { game: "crash", action: "cashout" })); });
+    c.busy = false; render();
+  }
+
+  // ---------- Mines ----------
   function mines() {
-    const safe = new Set([6, 12, 18]);
-    return `${head("Mines", "Открывай клетки. Не зацепи мину.", true)}
-      <div class="pills"><button class="pill selected">3 мины</button><button class="pill">Следующий ×1.74</button><span style="margin:auto 0 auto auto;color:var(--muted);font-size:12px">3 / 22</span></div>
-      <div class="mines-grid">${Array.from({ length: 25 }, (_, i) => `<button class="mine-cell ${safe.has(i) ? "safe" : ""}" data-action="mine" aria-label="Клетка ${i + 1}">${safe.has(i) ? "◆" : "·"}</button>`).join("")}</div>
-      <div class="metric-card"><div><small>Множитель</small><strong style="font-size:16px">×1.52</strong></div><strong>${money(760)}</strong></div>
-      <div class="form-block">${betTools()}</div><button class="primary-btn" style="margin-top:20px" data-action="demo-game">Забрать 760 ₽</button>
-      <p class="minor-note">Открыто 3 безопасные клетки · раунд #240 681</p>`;
+    const m = S.mn, v = m.view, active = v && v.status === "active", fin = v && !active;
+    const cells = Array.from({ length: cfg().mines_cells }, (_, i) => {
+      let cls = "", txt = "·", dis = !active || m.busy;
+      if (v) {
+        const opened = v.opened.includes(i), bomb = v.board && v.board.includes(i);
+        if (opened) { cls = "safe"; txt = "◆"; dis = true; }
+        else if (fin && bomb) { cls = "bomb" + (v.hit === i ? " hit" : ""); txt = "✹"; }
+        else if (fin) cls = "dim";
+      }
+      return `<button class="mine-cell ${cls}" data-cell="${i}" ${dis ? "disabled" : ""} aria-label="Клетка ${i + 1}">${txt}</button>`;
+    }).join("");
+    const opts = cfg().mines_options.map((n) => `<button class="pill ${(active ? v.mines : m.count) === n ? "selected" : ""}" data-mines="${n}" ${active ? "disabled" : ""}>${n} ${n === 1 ? "мина" : n < 5 ? "мины" : "мин"}</button>`).join("");
+    const main = m.busy ? `<button class="primary-btn" disabled>Подождите…</button>`
+      : active ? `<button class="primary-btn" data-action="mn-cash" ${v.opened.length ? "" : "disabled"}>Забрать ${money(v.payout)}</button>`
+      : `<button class="primary-btn" data-action="mn-start">Начать за ${money(S.bet)}</button>`;
+    return `${head("Mines", "Открывай клетки. Не зацепи мину.")}
+      <div class="pills">${opts}</div>
+      <div class="mines-grid">${cells}</div>
+      ${active ? `<div class="metric-card"><div><small>Множитель</small><strong style="font-size:16px">×${mult2(v.mult)}</strong></div><div style="text-align:right"><small>Следующий</small><strong style="font-size:16px">${v.next_mult ? "×" + mult2(v.next_mult) : "—"}</strong></div></div>` : ""}
+      <div class="form-block">${betTools(active)}</div><div style="margin-top:14px">${main}</div>
+      ${fin ? resultCard({ win: v.status === "won", title: v.status === "won" ? `Выигрыш +${money(v.payout)} (×${mult2(v.mult)})` : `Мина! −${money(v.bet)}`, sub: `Раунд #${v.id}` }) : ""}
+      <p class="minor-note">${active ? `Открыто ${v.opened.length} из ${cfg().mines_cells - v.mines} безопасных · раунд #${v.id}` : "Положение мин задаётся до первого клика"}</p>`;
   }
+  const mnApply = (d) => { setBalance(d.balance); S.mn.view = d.round; if (d.round) S.mn.count = d.round.mines; };
+  async function mnLoad() { await act(async () => { mnApply(await api("/api/game", { game: "mines", action: "state" })); render(); }); }
+  async function mnStart() {
+    const m = S.mn; if (m.busy) return; clampBet(); m.busy = true; render();
+    await act(async () => { mnApply(await api("/api/game", { game: "mines", action: "start", bet: S.bet, mines: m.count })); });
+    m.busy = false; render();
+  }
+  async function mnReveal(cell) {
+    const m = S.mn; if (m.busy) return; m.busy = true; render();
+    await act(async () => {
+      mnApply(await api("/api/game", { game: "mines", action: "reveal", cell }));
+      const v = m.view; if (v && v.status === "lost") toast("Мина! Ставка потеряна"); else if (v && v.status === "won") toast(`Выигрыш +${money(v.payout)}`);
+    });
+    m.busy = false; render();
+  }
+  async function mnCash() {
+    const m = S.mn; if (m.busy) return; m.busy = true; render();
+    await act(async () => { mnApply(await api("/api/game", { game: "mines", action: "cashout" })); toast(`Выигрыш +${money(m.view.payout)}`); });
+    m.busy = false; render();
+  }
+
+  // ---------- Рулетка ----------
   function roulette() {
-    return `${head("Рулетка", "Европейская · одно зеро", true)}
-      <p class="roulette-label">До начала раунда</p><p class="timer">00:08</p>
-      <div class="roulette-strip"><span>24</span><span>16</span><span>0</span><span>32</span><span>15</span></div>
-      <p class="center-note">Последние:　24　7　0　19　32　15　4</p>
+    const r = S.rl, pick = cfg().roulette.find((p) => p.id === r.pick);
+    const ball = r.result ? `<div class="roul-ball ${r.result.color}">${r.result.n}</div>` : `<div class="roul-ball">?</div>`;
+    return `${head("Рулетка", "Европейская · одно зеро")}${ball}
+      <p class="center-note">${r.last.length ? "Последние в этой сессии: " + r.last.map((x) => `<span class="roul-chip ${x.color}">${x.n}</span>`).join("") : "Сделайте первую ставку"}</p>
       <div class="form-block"><label class="section-label">Ваш прогноз</label>
-        <div class="options-3">${["Чётное", "Нечётное", "Ноль"].map((x, i) => `<button class="option-card ${state.betType === x ? "selected" : ""}" data-bet-type="${x}"><strong>${x}</strong><small>×${i === 2 ? "36" : "2"}</small></button>`).join("")}</div>
-      </div><div class="form-block">${betTools()}</div>
-      <div class="summary-row"><span>При выигрыше</span><strong>${money(state.bet * 2)}</strong></div>
-      <button class="primary-btn" data-action="demo-game">Поставить ${money(state.bet)}</button>
-      <p class="minor-note">Ставка на ${state.betType.toLowerCase()} · раунд #510 238</p>`;
+        <div class="options-3">${cfg().roulette.map((p) => `<button class="option-card ${r.pick === p.id ? "selected" : ""}" data-pick="${p.id}"><strong>${p.label}</strong><small>×${p.mult}</small></button>`).join("")}</div></div>
+      <div class="form-block">${betTools(r.busy)}</div>
+      <div class="summary-row"><span>При выигрыше</span><strong id="rlWin">${money(S.bet * pick.mult)}</strong></div>
+      <button class="primary-btn" data-action="roulette" ${r.busy ? "disabled" : ""}>${r.busy ? "Крутим…" : `Поставить ${money(S.bet)}`}</button>
+      ${resultCard(r.result && { win: r.result.win, title: r.result.win ? `Выигрыш +${money(r.result.payout)}` : `Проигрыш −${money(S.bet)}`, sub: `Выпало ${r.result.n} · раунд #${r.result.round}` })}
+      <p class="minor-note">Выплаты как в классической рулетке (ноль забирает ставки на 50/50)</p>`;
   }
+  async function playRoulette() {
+    const r = S.rl; if (r.busy) return; clampBet(); r.busy = true; r.result = null; render();
+    await act(async () => {
+      const d = await api("/api/game", { game: "roulette", bet: S.bet, pick: r.pick });
+      await new Promise((ok) => setTimeout(ok, 450));
+      setBalance(d.balance); r.result = { n: d.n, color: d.color, win: d.win, payout: d.payout, round: d.round };
+      r.last = [{ n: d.n, color: d.color }, ...r.last].slice(0, 8);
+    });
+    r.busy = false; render();
+  }
+
+  // ---------- Слоты ----------
+  function slots() {
+    const s = S.sl, c = cfg().slots;
+    return `${head("Слоты", `Три барабана · возврат ${c.rtp}%`)}
+      <div class="slot-reels">${s.reels.map((x) => `<div class="slot-reel ${s.busy ? "spin" : ""}">${x}</div>`).join("")}</div>
+      ${betTools(s.busy)}
+      <button class="primary-btn" style="margin-top:14px" data-action="slots" ${s.busy ? "disabled" : ""}>${s.busy ? "Крутим…" : `Крутить за ${money(S.bet)}`}</button>
+      ${resultCard(s.result && { win: s.result.win, title: s.result.win ? `Выигрыш +${money(s.result.payout)} (×${s.result.mult})` : "Не повезло", sub: `Раунд #${s.result.round}` })}
+      <p class="section-label" style="margin-top:18px">Таблица выплат (за три одинаковых)</p>
+      <div class="paytable">${c.symbols.map((sym, i) => `<span>${sym} ${sym} ${sym}</span><span>×${c.triple[i]}</span>`).join("")}<span>🍒 🍒 + любой</span><span>×${c.two_cherries}</span></div>`;
+  }
+  async function playSlots() {
+    const s = S.sl; if (s.busy) return; clampBet(); s.busy = true; s.result = null; render();
+    const sym = cfg().slots.symbols;
+    const spinTimer = setInterval(() => { s.reels = s.reels.map(() => sym[Math.floor(Math.random() * sym.length)]); $$(".slot-reel").forEach((el, i) => (el.textContent = s.reels[i])); }, 90);
+    await act(async () => {
+      const d = await api("/api/game", { game: "slots", bet: S.bet });
+      await new Promise((ok) => setTimeout(ok, 700));
+      s.reels = d.reels; setBalance(d.balance); s.result = { win: d.win, payout: d.payout, mult: d.mult, round: d.round };
+    });
+    clearInterval(spinTimer); s.busy = false; render();
+  }
+
+  // ---------- Кошелёк ----------
+  const TYPE_NAMES = { deposit: ["↓", "Пополнение"], bonus: ["★", "Бонус"], promo: ["★", "Промокод"], referral: ["★", "Реферальный бонус"], bet: ["−", "Ставка"], win: ["↗", "Выигрыш"], withdraw: ["↑", "Вывод"], withdraw_refund: ["↺", "Возврат вывода"], admin: ["⚙", "Корректировка"] };
+  const WD_ST = { pending: "ожидает выплаты", paid: "выплачено", rejected: "отклонено" };
+  const histRow = (t) => {
+    const [icon, name] = TYPE_NAMES[t.type] || ["•", t.type];
+    const game = t.meta && t.meta.game ? ` · ${t.meta.game}` : "";
+    const st = t.wd_status ? ` · ${WD_ST[t.wd_status] || t.wd_status}` : "";
+    const a = Number(t.amount);
+    return listRow(icon, name + game, `${dt(t.created_at)}${st}${t.meta && t.meta.round ? " · #" + t.meta.round : ""}`, `${a > 0 ? "+" : "−"}${money(Math.abs(a))}`, a > 0);
+  };
   function wallet() {
-    const list = [
-      ["↗", "Выигрыш · Апгрейд", "Сегодня, 14:32 · завершено", "+2 000 ₽"],
-      ["↓", "Пополнение", "Сегодня, 14:10 · CryptoBot", "+5 000 ₽"],
-      ["↗", "Вывод по реквизитам", "Вчера, 18:42 · завершено", "−3 000 ₽"],
-    ];
+    const w = S.wal;
     return `${head("Кошелёк", "Все средства под контролем")}
-      <div class="light-card"><small>Общий баланс</small><strong class="big-number">${money(state.balance)}</strong><hr>
-        <div class="split"><div><small>Доступно к выводу</small><strong>${money(state.withdrawable)}</strong></div><div><small>Бонусный счёт</small><strong>${money(state.bonus)}</strong></div></div>
-      </div><div class="wallet-actions"><button class="primary-btn" data-route="deposit">＋ Пополнить</button><button class="secondary-btn" data-route="withdraw">↗ Вывести</button></div>
+      <div class="light-card"><small>Общий баланс</small><strong class="big-number">${money(S.balance)}</strong><hr>
+        <div class="split"><div><small>Доступно к выводу</small><strong>${money(S.withdrawable)}</strong></div><div><small>Заблокировано бонусом</small><strong>${money(S.bonusLocked)}</strong></div></div></div>
+      <div class="wallet-actions"><button class="primary-btn" data-route="deposit">＋ Пополнить</button><button class="secondary-btn" data-route="withdraw">↗ Вывести</button></div>
+      ${w && w.pending_withdrawals.length ? section("Ожидают выплаты") + w.pending_withdrawals.map((x) => listRow("⏳", `Вывод #${x.id}`, dt(x.created_at), `−${money(x.amount)}`, false)).join("") : ""}
       ${section("Последние операции", "Все →", "history")}
-      ${list.map((x) => `<div class="list-card"><span class="list-icon">${x[0]}</span><div class="list-copy"><strong>${x[1]}</strong><small>${x[2]}</small></div><strong class="list-amount">${x[3]}</strong></div>`).join("")}
-      <p class="minor-note">Платёжные данные защищены шифрованием</p>`;
+      ${S.hist.items.slice(0, 5).map(histRow).join("") || '<p class="minor-note">Операций пока нет</p>'}`;
   }
+  async function walletLoad() {
+    await act(async () => {
+      const [w, h] = await Promise.all([api("/api/wallet", { action: "summary" }), api("/api/wallet", { action: "history" })]);
+      S.wal = w; S.hist.items = h.items; applySummary(w); render();
+    });
+  }
+  function applySummary(w) { setBalance(w.balance); S.withdrawable = w.withdrawable; S.bonusLocked = w.bonus_locked; }
+
   function deposit() {
-    const methods = [
-      ["CryptoBot", "TON · USDT"], ["xRocket", "TON · USDT"], ["Реквизиты", "Перевод администратору"],
-    ];
+    const d = S.dep, w = S.wal, c = cfg(), methods = c.methods;
+    if (d.created) return depositCreated();
+    if (!methods.length) return `${head("Пополнение", "Способ оплаты")}<div class="feature-card"><strong>Пополнение временно недоступно</strong><p>Свяжитесь с поддержкой.</p></div><button class="primary-btn" style="margin-top:16px" data-route="support">Поддержка</button>`;
+    if (!d.method || !methods.some((m) => m.id === d.method)) d.method = methods[0].id;
+    const eligible = w ? w.bonus_eligible : true, useBonus = eligible && d.bonus;
+    const bonusAmt = useBonus ? Math.min(Math.floor((d.amount * c.bonus.pct) / 100), c.bonus.max) : 0;
     return `${head("Пополнение", "Выберите удобный способ оплаты")}
-      <div class="options-3 deposit-options">${methods.map(([name, sub]) => `<button class="option-card ${state.method === name ? "selected" : ""}" data-method="${name}"><strong>${name}</strong><small>${sub}</small></button>`).join("")}</div>
+      <div class="options-3 deposit-options">${methods.map((m) => `<button class="option-card ${d.method === m.id ? "selected" : ""}" data-method="${m.id}"><strong>${esc(m.name)}</strong><small>${esc(m.sub)}</small></button>`).join("")}</div>
       <div class="form-block"><label class="section-label" for="depositAmount">Сумма пополнения</label>
-        <div class="input-box"><input id="depositAmount" data-input="deposit" type="number" inputmode="numeric" min="500" max="100000" value="${state.amount}"></div>
-        <p class="form-help">От 500 до 100 000 ₽ за операцию</p>
-        <div class="amount-presets">${[500, 1000, 5000, 10000].map((n) => `<button class="pill ${state.amount === n ? "selected" : ""}" data-amount="${n}">${money(n)}</button>`).join("")}</div>
-      </div>
-      <button class="check-card" data-action="bonus-toggle" style="width:100%;text-align:left">
-        <strong>${state.bonusOn === false ? "＋100% к депозиту" : "✓　＋100% к депозиту"}</strong><small>Бонус 1 000 ₽ · вейджер ×30</small>
-      </button>
-      <div class="summary-row"><span>Пополнение</span><strong>${money(state.amount)}</strong></div>
+        <div class="input-box"><input id="depositAmount" data-input="deposit" type="number" inputmode="numeric" min="${c.min_deposit}" max="${c.max_deposit}" value="${d.amount}"></div>
+        <p class="form-help">От ${money(c.min_deposit)} до ${money(c.max_deposit)} за операцию</p>
+        <div class="amount-presets">${[500, 1000, 5000, 10000].map((n) => `<button class="pill ${d.amount === n ? "selected" : ""}" data-amount="${n}">${money(n)}</button>`).join("")}</div></div>
+      ${eligible ? `<button class="check-card" data-action="bonus-toggle" style="width:100%;text-align:left"><strong>${d.bonus ? "✓　" : ""}＋${c.bonus.pct}% к депозиту</strong><small>До ${money(c.bonus.max)} · вейджер ×${c.bonus.wager} от бонуса${c.bonus.first_only ? " · только на первый депозит" : ""}</small></button>`
+        : `<div class="check-card"><strong>Бонус недоступен</strong><small>${c.bonus.first_only ? "Бонус действует на первый депозит" : "Сначала отыграйте текущий бонус"}</small></div>`}
+      <div class="summary-row"><span>Пополнение</span><strong id="dpAmt">${money(d.amount)}</strong></div>
       <div class="summary-row"><span>Комиссия</span><strong>0 ₽</strong></div>
-      <div class="summary-row"><span>Будет зачислено с бонусом</span><strong>${money(state.bonusOn === false ? state.amount : state.amount * 2)}</strong></div>
-      <button class="primary-btn" style="margin-top:14px" data-action="deposit-continue">Продолжить · ${money(state.amount)}</button>
-      <p class="minor-note">Перед оплатой вы увидите реквизиты и сумму перевода.</p>`;
+      <div class="summary-row"><span>Будет зачислено</span><strong id="dpTotal">${money(d.amount + bonusAmt)}</strong></div>
+      <button class="primary-btn" style="margin-top:14px" data-action="deposit-go" id="dpBtn">Продолжить · ${money(d.amount)}</button>
+      ${useBonus ? `<p class="minor-note">Бонус выводится после отыгрыша: ${money(bonusAmt * c.bonus.wager)} в ставках</p>` : ""}`;
   }
+  function depositCreated() {
+    const x = S.dep.created;
+    if (x.method === "cryptobot") return `${head("Оплата", "Счёт создан")}
+      <div class="feature-card"><strong>Оплатите счёт в CryptoBot</strong><p>Сумма: ${money(x.amount)}. После оплаты баланс пополнится автоматически.</p></div>
+      <button class="primary-btn" style="margin-top:16px" data-action="dep-open">Открыть счёт ↗</button>
+      <button class="secondary-btn" style="margin-top:10px" data-action="dep-check">Проверить оплату</button>
+      <button class="text-link" style="margin-top:14px" data-action="dep-reset">← Другая сумма</button>`;
+    return `${head("Заявка отправлена", "Оплата по реквизитам")}
+      <div class="feature-card"><strong>Переведите ${money(x.amount)}</strong><p style="white-space:pre-wrap">${esc(x.details)}</p><p>В комментарии укажите: <b>${esc(x.comment)}</b></p></div>
+      <p class="minor-note">Администратор получил заявку #${x.id} и зачислит средства после подтверждения перевода. Статус виден в истории.</p>
+      <button class="primary-btn" style="margin-top:16px" data-route="wallet">В кошелёк</button>`;
+  }
+  async function depositGo() {
+    const d = S.dep, w = S.wal; const btn = $("#dpBtn"); if (btn) btn.disabled = true;
+    await act(async () => {
+      const r = await api("/api/wallet", { action: "deposit", amount: d.amount, method: d.method, bonus: !!(w ? w.bonus_eligible && d.bonus : d.bonus) });
+      d.created = { ...r, amount: d.amount };
+      if (r.pay_url) { openLink(r.pay_url); clearInterval(d.poll); let n = 0; d.poll = setInterval(() => { if (S.route !== "deposit" || ++n > 60) return clearInterval(d.poll); depositCheck(true); }, 5000); }
+      render();
+    });
+    if (btn) btn.disabled = false;
+  }
+  async function depositCheck(silent) {
+    await act(async () => {
+      const r = await api("/api/wallet", { action: "check" });
+      if (r.credited > 0) { clearInterval(S.dep.poll); setBalance(r.balance); S.dep.created = null; toast(`Зачислено ${money(r.credited)}`); navigate("wallet"); }
+      else if (!silent) toast("Оплата пока не найдена. Если вы уже оплатили — подождите минуту.");
+    });
+  }
+
   function withdraw() {
-    return `${head("Вывод", `Доступно к выводу ${money(state.withdrawable)}`)}
-      <div class="tabs">${["Реквизиты", "Криптокошелёк"].map((x) => `<button class="pill ${state.withdrawType === x ? "selected" : ""}" data-withdraw-type="${x}">${x}</button>`).join("")}</div>
-      <div class="form-block"><label class="section-label" for="recipient">${state.withdrawType === "Реквизиты" ? "Куда получить" : "Адрес кошелька"}</label>
-        <input class="code-input" id="recipient" placeholder="${state.withdrawType === "Реквизиты" ? "Уточните реквизиты у администратора" : "TON / USDT адрес"}">
-        <p class="form-help">Не отправляйте данные карты в открытый чат</p>
-      </div>
-      <div class="form-block"><label class="section-label" for="withdrawAmount">Сумма вывода</label><div class="input-box"><input id="withdrawAmount" type="number" value="5000" inputmode="numeric"></div><p class="form-help">Минимум 500 ₽ · максимум ${money(state.withdrawable)}</p></div>
-      <div class="check-card"><strong>✓　Аккаунт подтверждён</strong><small>Личность и платёжные данные проверены</small></div>
-      <div class="summary-row"><span>Комиссия</span><strong>0 ₽</strong></div><div class="summary-row"><span>К получению</span><strong>${money(5000)}</strong></div>
-      <div class="summary-row"><span>Обычно занимает</span><strong>5–15 минут</strong></div>
-      <button class="primary-btn" style="margin-top:15px" data-action="withdraw-request">Запросить вывод</button>
-      <p class="minor-note">Запрос будет обработан после подключения платёжного сервиса. Бонусные средства недоступны к выводу.</p>`;
+    const w = S.wd, c = cfg();
+    const hint = w.type === "requisites" ? "Номер карты / телефон + банк" : "Адрес кошелька и сеть (например, USDT TRC20)";
+    return `${head("Вывод", `Доступно к выводу ${money(S.withdrawable)}`)}
+      <div class="tabs">${[["requisites", "Реквизиты"], ["crypto", "Криптокошелёк"]].map(([id, n]) => `<button class="pill ${w.type === id ? "selected" : ""}" data-wtype="${id}">${n}</button>`).join("")}</div>
+      <div class="form-block"><label class="section-label" for="recipient">${w.type === "requisites" ? "Куда получить" : "Адрес кошелька"}</label>
+        <input class="code-input" id="recipient" data-input="wd-details" maxlength="200" placeholder="${hint}" value="${esc(w.details)}">
+        <p class="form-help">Проверьте реквизиты: ошибка в них может привести к потере средств</p></div>
+      <div class="form-block"><label class="section-label" for="withdrawAmount">Сумма вывода</label>
+        <div class="input-box"><input id="withdrawAmount" data-input="wd-amount" type="number" inputmode="numeric" value="${w.amount}"><div class="quick-inline"><button data-action="wd-max">MAX</button></div></div>
+        <p class="form-help">Минимум ${money(c.min_withdraw)} · максимум ${money(S.withdrawable)}</p></div>
+      ${S.bonusLocked > 0 ? `<div class="check-card"><strong>Есть бонус на отыгрыше</strong><small>${money(S.bonusLocked)} недоступно к выводу, пока не выполнен вейджер</small></div>` : ""}
+      <div class="summary-row"><span>Комиссия</span><strong>0 ₽</strong></div>
+      <div class="summary-row"><span>Обработка</span><strong>вручную администратором</strong></div>
+      <button class="primary-btn" style="margin-top:15px" data-action="wd-go" id="wdBtn">Запросить вывод</button>
+      <p class="minor-note">Сумма списывается сразу. Если заявку отклонят — деньги вернутся на баланс.</p>`;
   }
+  async function withdrawGo() {
+    const w = S.wd, btn = $("#wdBtn"); if (btn) btn.disabled = true;
+    await act(async () => {
+      const r = await api("/api/wallet", { action: "withdraw", amount: Number(w.amount), method: w.type, details: w.details });
+      setBalance(r.balance); toast(`Заявка #${r.id} создана`); w.details = ""; await walletLoad(); navigate("wallet");
+    });
+    if (btn) btn.disabled = false;
+  }
+
   function history() {
-    const entries = [
-      ["↗", "Апгрейд · выигрыш", "14:32 · раунд #840 290", "+2 000 ₽", "Игра"],
-      ["−", "Апгрейд · ставка", "14:32 · раунд #840 290", "−1 000 ₽", "Игра"],
-      ["↓", "Пополнение · CryptoBot", "14:10 · ожидает настройки", "+5 000 ₽", "Ввод"],
-      ["↗", "Вывод · по реквизитам", "Вчера, 18:42 · завершено", "−3 000 ₽", "Вывод"],
-      ["↗", "Mines · выигрыш", "Вчера, 17:18 · раунд #240 502", "+760 ₽", "Игра"],
-    ];
-    const filters = ["Все", "Ввод", "Вывод", "Игра"];
+    const f = S.histFilter, h = S.hist;
     return `${head("История операций", "Пополнения, выигрыши и выводы")}
-      <div class="pills">${filters.map((x) => `<button class="pill ${state.historyFilter === x || (!state.historyFilter && x === "Все") ? "selected" : ""}" data-history-filter="${x}">${x}</button>`).join("")}</div>
-      <p class="category-title">Сегодня, 27 ноября</p>
-      <div id="historyList">${entries.filter((e) => !state.historyFilter || state.historyFilter === "Все" || state.historyFilter === e[4]).map((x) =>
-        `<div class="list-card"><span class="list-icon">${x[0]}</span><div class="list-copy"><strong>${x[1]}</strong><small>${x[2]}</small></div><strong class="list-amount">${x[3]}</strong></div>`).join("")}</div>
-      <button class="secondary-btn" style="margin-top:20px">Показать ещё</button>`;
+      <div class="pills">${["Все", "Ввод", "Вывод", "Игра"].map((x) => `<button class="pill ${f === x ? "selected" : ""}" data-hf="${x}">${x}</button>`).join("")}</div>
+      <div id="historyList">${h.items.map(histRow).join("") || '<p class="minor-note" style="margin-top:20px">Здесь пока пусто</p>'}</div>
+      ${h.more ? `<button class="secondary-btn" style="margin-top:20px" data-action="hist-more" ${h.loading ? "disabled" : ""}>Показать ещё</button>` : ""}`;
   }
+  const HF = { "Ввод": "deposit", "Вывод": "withdraw", "Игра": "game" };
+  async function historyLoad(more = false) {
+    const h = S.hist; h.loading = true;
+    await act(async () => {
+      const r = await api("/api/wallet", { action: "history", filter: HF[S.histFilter], before: more && h.items.length ? h.items[h.items.length - 1].id : undefined });
+      h.items = more ? [...h.items, ...r.items] : r.items; h.more = r.items.length === 30;
+    });
+    h.loading = false; render();
+  }
+
+  // ---------- Бонусы и друзья ----------
   function bonuses() {
+    const b = S.bonus, c = cfg().bonus;
+    const done = b && b.wager_total ? Math.min(100, Math.round(((b.wager_total - b.wager_left) / b.wager_total) * 100)) : 0;
     return `${head("Бонусы", "Больше возможностей для твоей игры")}
-      <div class="hero hero-week"><span class="hero-eyebrow">Предложение недели</span><h2>＋100%</h2><strong>На депозит до 10 000 ₽</strong><p class="hero-caption">Вейджер ×30 · действует 7 дней</p></div>
+      <div class="hero hero-week"><span class="hero-eyebrow">${c.first_only ? "Бонус на первый депозит" : "Бонус на депозит"}</span><h2>＋${c.pct}%</h2><strong>До ${money(c.max)}</strong><p class="hero-caption">Вейджер ×${c.wager} от суммы бонуса</p></div>
       ${section("Ваш активный бонус")}
-      <div class="progress-card"><small>Бонусный баланс</small><strong>${money(state.bonus)}</strong><div class="summary-row"><span>Отыгрыш</span><span>18 000 / 60 000 ₽</span></div><div class="progress"><span></span></div></div>
-      <input class="code-input" placeholder="Введите промокод" id="promo"><button class="text-link" style="float:right;margin-top:-36px;margin-right:13px" data-action="promo">→</button>
+      ${b && b.wager_left > 0 ? `<div class="progress-card"><small>Бонус на отыгрыше</small><strong>${money(b.bonus_locked)}</strong>
+        <div class="summary-row"><span>Отыграно</span><span>${money(b.wager_total - b.wager_left)} / ${money(b.wager_total)}</span></div><div class="progress"><span style="width:${done}%"></span></div></div>`
+        : `<div class="feature-card"><p>Активных бонусов нет</p></div>`}
+      <label class="section-label" style="margin-top:20px" for="promo">Промокод</label>
+      <div class="input-box"><input id="promo" data-input="promo" maxlength="32" placeholder="Введите промокод" autocapitalize="characters"><div class="quick-inline"><button data-action="promo">Активировать</button></div></div>
       <button class="primary-btn" style="margin-top:22px" data-route="deposit">Пополнить с бонусом</button>
       <button class="wide-card" style="width:100%;margin-top:14px" data-route="friends"><span>Друзья в MarnusGrade<small class="sub">Приглашай друзей и получай бонус</small></span><span class="arrow">→</span></button>
-      <p class="minor-note">Правила бонусной программы　↗</p>`;
+      <p class="minor-note">Бонусные средства нельзя вывести, пока не выполнен вейджер. Промокоды: вейджер ×${b ? b.rules.promo_wager : "—"}.</p>`;
+  }
+  async function bonusLoad() { await act(async () => { S.bonus = await api("/api/account", { action: "bonus" }); render(); }); }
+  async function promoGo() {
+    const code = ($("#promo") || {}).value || "";
+    await act(async () => {
+      const r = await api("/api/account", { action: "promo", code });
+      setBalance(r.balance); toast(`Промокод активирован: +${money(r.amount)} (вейджер ×${r.wager})`); await bonusLoad();
+    });
   }
   function friends() {
+    const r = S.ref, c = cfg().referral;
     return `${head("Друзья в MarnusGrade", "Играть интереснее вместе")}
-      <div class="hero hero-friends"><span class="hero-eyebrow">Приглашай друзей</span><h2>5%</h2><strong>От комиссии сервиса</strong><p class="hero-caption">За активность приглашённых друзей</p></div>
-      <div class="game-grid" style="margin-top:17px"><div class="feature-card"><strong style="font-size:25px">12</strong><p>Друзей</p></div><div class="feature-card"><strong style="font-size:25px">1 240 ₽</strong><p>Начислено</p></div></div>
-      <div class="form-block"><label class="section-label">Ваша ссылка</label><div class="wide-card" style="cursor:default"><span class="title">Ссылка выдаётся Telegram-ботом</span><button class="text-link" data-action="copy-link">↗</button></div></div>
-      <button class="primary-btn" style="margin-top:20px" data-action="invite">Пригласить друга</button>
-      <div class="wide-card"><span>Как это работает<small class="sub">Ссылка → регистрация → начисления</small></span><span class="arrow">→</span></div>
-      <p class="minor-note">Условия реферальной программы　↗</p>`;
+      <div class="hero hero-friends"><span class="hero-eyebrow">Приглашай друзей</span><h2>${c.pct}%</h2><strong>От первого депозита друга</strong><p class="hero-caption">Бонус до ${money(c.max)} · вейджер ×${c.wager}</p></div>
+      <div class="game-grid" style="margin-top:17px"><div class="feature-card"><strong style="font-size:25px">${r ? r.friends : "…"}</strong><p>Друзей</p></div><div class="feature-card"><strong style="font-size:25px">${r ? money(r.earned) : "…"}</strong><p>Начислено</p></div></div>
+      <div class="form-block"><label class="section-label">Ваша ссылка</label><div class="wide-card" style="cursor:default"><span class="title mono" style="font-size:12px">${r && r.link ? esc(r.link) : "Ссылка недоступна"}</span><button class="text-link" data-action="copy-link">Копировать</button></div></div>
+      <button class="primary-btn" style="margin-top:20px" data-action="invite" ${r && r.link ? "" : "disabled"}>Пригласить друга</button>
+      <p class="minor-note">Друг переходит по ссылке, регистрируется и делает первое пополнение — вам начисляется бонус.</p>`;
   }
+  async function friendsLoad() { await act(async () => { S.ref = await api("/api/account", { action: "referrals" }); render(); }); }
+
+  // ---------- Профиль, безопасность, честность, поддержка ----------
   function profile() {
-    const name = state.profileName ? `@${esc(state.profileName)}` : "@Игрок";
-    const rows = [
-      ["Кошелёк", `${money(state.balance)} · баланс аккаунта`, "wallet"],
-      ["История игр", "Раунды, ставки и проверка честности", "history"],
-      ["Лимиты и безопасность", "Личные ограничения и защита", "security"],
-      ["Язык приложения", "Русский", "language"],
-      ["Поддержка", "Поможем разобраться с любым вопросом", "support"],
-    ];
+    const m = S.me;
+    const rows = [["Кошелёк", `${money(S.balance)} · баланс аккаунта`, "wallet"], ["История и честность", "Раунды, сиды и проверка результатов", "fair"], ["Лимиты и безопасность", "Личные ограничения и защита", "security"], ["Поддержка", "Поможем разобраться с любым вопросом", "support"]];
     return `${head("Профиль", "Твой аккаунт в одном месте")}
-      <div class="profile-card"><strong>${name}</strong><small>ID ${state.userId || "2048"} · Telegram ${state.live ? "подключён" : "демо-режим"}</small><div class="verified">✓　Личность подтверждена</div></div>
-      ${rows.map(([title, sub, route]) => `<button class="wide-card" style="width:100%" data-route="${route}"><span>${title}<small class="sub">${sub}</small></span><span class="arrow">→</span></button>`).join("")}
-      <p class="center-note" style="margin-top:27px">Правила　·　Конфиденциальность<br><br>MarnusGrade　/　18+　/　v1.0</p>`;
+      <div class="profile-card"><strong>@${esc(m.name)}</strong><small>ID ${m.user_id}</small></div>
+      ${rows.map(([t, sub, r]) => `<button class="wide-card" style="width:100%" data-route="${r}"><span>${t}<small class="sub">${sub}</small></span><span class="arrow">→</span></button>`).join("")}
+      <p class="center-note" style="margin-top:27px">MarnusGrade　/　18+</p>`;
   }
   function security() {
-    return `${head("Безопасность", "Проверка аккаунта и личные лимиты")}
-      <div class="check-card"><strong>✓　Личность подтверждена</strong><small>Проверка пройдена · вывод доступен</small></div>
-      ${section("Контроль игры")}
-      <div class="progress-card"><small>Лимит пополнений в месяц</small><strong>15 000 / 30 000 ₽</strong><div class="progress"><span style="width:50%"></span></div><small style="display:block;margin-top:12px">До 1 декабря · Изменить →</small></div>
-      ${[["Напоминание о времени", "Каждые 30 минут · включено"], ["Перерыв в игре", "Приостановить доступ на 24 часа или дольше"], ["Самоисключение", "Закрыть доступ к игре на выбранный срок"]].map(([a,b]) => `<button class="wide-card" style="width:100%"><span>${a}<small class="sub">${b}</small></span><span class="arrow">→</span></button>`).join("")}
+    const w = S.wal, m = S.me, lim = w && w.deposit_limit != null ? w.deposit_limit : null;
+    const until = m.excluded_until && new Date(m.excluded_until) > new Date() ? new Date(m.excluded_until) : null;
+    return `${head("Безопасность", "Личные лимиты и контроль игры")}
+      ${until ? `<div class="check-card"><strong>Перерыв активен</strong><small>Игра и пополнение недоступны до ${until.toLocaleString("ru-RU")}. Вывод средств доступен.</small></div>` : ""}
+      ${section("Лимит пополнений в месяц")}
+      <div class="progress-card"><small>${lim != null ? "Использовано в этом месяце" : "Лимит не задан"}</small>${lim != null ? `<strong>${money(w.month_deposited)} / ${money(lim)}</strong><div class="progress"><span style="width:${Math.min(100, (w.month_deposited / lim) * 100)}%"></span></div>` : `<strong>${money(w ? w.month_deposited : 0)}</strong>`}</div>
+      <div class="input-box" style="margin-top:12px"><input id="limitInput" type="number" inputmode="numeric" placeholder="Новый лимит, ₽" value=""><div class="quick-inline"><button data-action="limit-save">Сохранить</button></div></div>
+      <p class="form-help">Лимит можно только уменьшить. Для увеличения напишите в поддержку.</p>
+      ${section("Перерыв в игре")}
+      <div class="pills">${[[24, "24 часа"], [168, "7 дней"], [720, "30 дней"], [4320, "6 месяцев"]].map(([h, n]) => `<button class="pill" data-break="${h}">${n}</button>`).join("")}</div>
+      <p class="form-help">Во время перерыва игры и пополнение заблокированы. Досрочно снять перерыв нельзя.</p>
       <p class="center-note" style="margin-top:30px">Игра — развлечение, а не способ заработка.<br>Не играйте на деньги, которые не можете потерять.</p>`;
   }
-  function support() {
-    return `${head("Поддержка", "Я рядом, если нужна помощь")}
-      <div class="hero" style="min-height:124px"><h2 style="margin:0;font-size:24px">Разберёмся вместе</h2><p class="hero-caption" style="font-size:12px">Поддержка в Telegram · круглосуточно</p><p class="hero-caption">Обычно отвечаем в течение 5 минут</p></div>
-      <button class="primary-btn" style="margin-top:20px" data-action="contact-admin">Написать в поддержку　↗</button>
-      ${section("Частые вопросы")}
-      <details class="faq" open><summary><strong>Сколько идёт вывод?</strong></summary><p>Время зависит от выбранного способа. Текущий статус заявки всегда доступен в истории операций.</p></details>
-      <details class="faq"><summary><strong>Не пришло пополнение</strong></summary><p>Сохраните чек и напишите администратору в Telegram, указав ID аккаунта и сумму.</p></details>
-      <details class="faq"><summary><strong>Как проверить честность игры?</strong></summary><p>Данные раунда и результаты доступны в истории операций.</p></details>
-      <p class="minor-note">При обращении укажите ваш ID: ${state.userId || "2048"}</p>`;
+  function fair() {
+    const f = S.fair;
+    return `${head("Проверяемая честность", "Результаты нельзя подменить после ставки")}
+      <div class="feature-card" style="text-align:left"><p>Перед игрой сервер фиксирует секретный сид и показывает его хеш. Результаты считаются как <b>HMAC-SHA256(server_seed, client_seed:nonce:блок)</b>. После смены сида секрет раскрывается — вы можете пересчитать любые свои раунды.</p></div>
+      ${f ? `<div class="form-block"><label class="section-label">Хеш серверного сида (SHA-256)</label><p class="mono">${esc(f.seed_hash)}</p>
+        <label class="section-label" style="margin-top:12px">Ваш client seed</label>
+        <div class="input-box"><input id="clientSeed" maxlength="32" value="${esc(f.client_seed)}"><div class="quick-inline"><button data-action="seed-save">Сохранить</button></div></div>
+        <p class="form-help">Следующий раунд: nonce ${f.nonce + 1}</p>
+        <button class="secondary-btn" style="margin-top:10px" data-action="seed-rotate">Сменить сид и раскрыть текущий</button></div>
+        ${f.revealed ? `<div class="check-card"><strong>Раскрытый сид</strong><small class="mono">${esc(f.revealed.server_seed)}</small></div>` : ""}
+        ${section("Последние раунды")}
+        ${f.rounds.map((r) => `<div class="list-card" style="display:block"><strong>#${r.id} · ${esc(r.game)} · ${r.status === "won" ? "выигрыш" : "проигрыш"}</strong><small class="mono" style="display:block">client: ${esc(r.client_seed)} · nonce ${r.nonce}<br>хеш сида: ${esc(r.seed_hash)}${r.server_seed ? `<br>server seed: ${esc(r.server_seed)}` : "<br>server seed будет раскрыт после смены сида"}</small></div>`).join("") || '<p class="minor-note">Раундов пока нет</p>'}`
+        : '<p class="minor-note">Загрузка…</p>'}`;
   }
+  async function fairLoad() { await act(async () => { const keep = S.fair && S.fair.revealed; S.fair = await api("/api/account", { action: "fair" }); if (keep) S.fair.revealed = keep; render(); }); }
+  async function securityLoad() { await act(async () => { S.wal = await api("/api/wallet", { action: "summary" }); render(); }); }
+  function support() {
+    const m = S.me, link = m.support ? `https://t.me/${m.support.replace(/^@/, "")}` : m.admin_id ? `tg://user?id=${m.admin_id}` : null;
+    return `${head("Поддержка", "Я рядом, если нужна помощь")}
+      <div class="hero" style="min-height:124px"><h2 style="margin:0;font-size:24px">Разберёмся вместе</h2><p class="hero-caption" style="font-size:12px">Поддержка в Telegram</p></div>
+      <button class="primary-btn" style="margin-top:20px" data-action="contact" ${link ? "" : "disabled"}>Написать в поддержку　↗</button>
+      ${section("Частые вопросы")}
+      <details class="faq" open><summary><strong>Сколько идёт вывод?</strong></summary><p>Заявки обрабатывает администратор вручную. Статус заявки виден в истории операций. Если заявку отклонят — сумма вернётся на баланс.</p></details>
+      <details class="faq"><summary><strong>Не пришло пополнение</strong></summary><p>Нажмите «Проверить оплату» на экране пополнения. Если не помогло — напишите в поддержку, указав ID аккаунта и сумму.</p></details>
+      <details class="faq"><summary><strong>Как проверить честность игры?</strong></summary><p>Раздел «Проверяемая честность»: хеш сида виден до игры, сам сид раскрывается после его смены.</p></details>
+      <details class="faq"><summary><strong>Почему бонус нельзя вывести?</strong></summary><p>Бонус нужно отыграть ставками (вейджер). Прогресс — в разделе «Бонусы».</p></details>
+      <p class="minor-note">При обращении укажите ваш ID: ${m.user_id}</p>`;
+  }
+
+  // ---------- вход / блокировки ----------
   function welcome() {
     return `<section class="welcome">
       <div class="welcome-top"><div class="brand"><img class="brand-mark" src="./marnusgrade-mark.png" alt=""><span class="brand-name">MarnusGrade</span></div><span class="age-chip">18+</span></div>
       <h1>Всё решает<br>твой ход.</h1><p class="lead">Чистая игра. Ничего лишнего.</p>
-      ${roundDial(45, "MarnusGrade")}
-      <div class="game-types">UPGRADE　/　CRASH　/　MINES　/　ROULETTE</div>
+      ${dial(45, "MarnusGrade")}
+      <div class="game-types">UPGRADE　/　CRASH　/　MINES　/　ROULETTE　/　SLOTS</div>
       <button class="primary-btn" data-action="age-confirm">Мне есть 18 — продолжить</button>
       <p class="minor-note">Нажимая кнопку, вы подтверждаете совершеннолетие<br>и принимаете правила и политику конфиденциальности.</p>
       <p class="minor-note">Играйте ответственно. Установите личные лимиты.</p>
-      <div class="welcome-footer">MARNUSGRADE　/　TELEGRAM MINI APP</div>
-    </section>`;
+      <div class="welcome-footer">MARNUSGRADE　/　TELEGRAM MINI APP</div></section>`;
   }
+  const gate = (title, text) => `<section class="gate"><h1>${title}</h1><p>${text}</p></section>`;
+
+  // ---------- роутинг ----------
+  const NAV = [["home", "Главная"], ["games", "Игры"], ["bonuses", "Бонусы"], ["wallet", "Кошелёк"], ["profile", "Профиль"]];
+  const ICONS = {
+    home: '<svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg>',
+    games: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="6" height="6"/><rect x="15" y="3" width="6" height="6"/><rect x="3" y="15" width="6" height="6"/><rect x="15" y="15" width="6" height="6"/></svg>',
+    bonuses: '<svg viewBox="0 0 24 24"><path d="M20 12v9H4v-9M2 7h20v5H2zM12 7v14"/><path d="M12 7H7.5a2.5 2.5 0 1 1 2.5-2.5C10 6 12 7 12 7Zm0 0h4.5A2.5 2.5 0 1 0 14 4.5C14 6 12 7 12 7Z"/></svg>',
+    wallet: '<svg viewBox="0 0 24 24"><path d="M4 6.5h15a2 2 0 0 1 2 2V20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14v4"/><path d="M16 12h5v5h-5a2.5 2.5 0 0 1 0-5Z"/></svg>',
+    profile: '<svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg>',
+  };
+  const PAGES = { home, games: gamesPage, upgrade, crash, mines, roulette, slots, wallet, deposit, withdraw, history, bonuses, friends, profile, security, fair, support };
+  const TAB_OF = { upgrade: "games", crash: "games", mines: "games", roulette: "games", slots: "games", deposit: "wallet", withdraw: "wallet", history: "wallet", friends: "bonuses", security: "profile", support: "profile", fair: "profile" };
+
   function render() {
-    const welcomeMode = state.route === "welcome";
+    const welcomeMode = S.route === "welcome";
     document.body.classList.toggle("welcome-mode", welcomeMode);
-    $("#brandRow").style.display = welcomeMode ? "none" : "flex";
-    $("#bottomNav").style.display = welcomeMode ? "none" : "grid";
-    $("#demoBadge").style.display = !state.live && !welcomeMode ? "block" : "none";
-    $("#headerBalance").textContent = money(state.balance);
-    const pages = {
-      home, games: gamesPage, upgrade, crash, mines, roulette, wallet, deposit, withdraw,
-      history, bonuses, friends, profile, security, support,
-    };
-    $("#screen").innerHTML = welcomeMode ? welcome() : (pages[state.route] || home)();
-    renderNav();
+    const blocked = S.gate || !S.ready;
+    $("#brandRow").style.display = welcomeMode || blocked ? "none" : "flex";
+    $("#bottomNav").style.display = welcomeMode || blocked ? "none" : "grid";
+    let html;
+    if (welcomeMode) html = welcome();
+    else if (S.gate) html = gate("Откройте через Telegram", "Это приложение работает только внутри Telegram. Откройте бота и нажмите «Играть».");
+    else if (!S.ready) html = gate("Загрузка…", "Подключаем аккаунт");
+    else if (S.me.banned) html = gate("Доступ закрыт", "Ваш аккаунт заблокирован. Обратитесь в поддержку.");
+    else html = (PAGES[S.route] || home)();
+    const keep = document.activeElement && document.activeElement.id;
+    const val = keep && document.activeElement.value, pos = keep && document.activeElement.selectionStart;
+    $("#screen").innerHTML = html;
+    if (keep && ["betInput", "crAuto", "depositAmount", "recipient", "withdrawAmount", "promo", "limitInput", "clientSeed"].includes(keep) && $("#" + keep) && !$("#" + keep).disabled) {
+      const el = $("#" + keep); el.focus(); try { el.setSelectionRange(pos, pos); } catch (_) {}
+    }
+    if (S.route === "games") applyGameFilter();
+    $("#bottomNav").innerHTML = NAV.map(([id, label]) => `<button class="nav-item ${S.tab === id ? "active" : ""}" data-route="${id}"><span class="nav-icon">${ICONS[id]}</span><small>${label}</small></button>`).join("");
+    crashDraw();
   }
-  function updateBet(value) {
-    const n = Number(value);
-    if (Number.isFinite(n) && n > 0) state.bet = Math.floor(n);
-    if (["upgrade", "crash", "mines", "roulette"].includes(state.route)) render();
-  }
-  async function playUpgrade() {
-    if (!state.live || !state.ready) {
-      toast("Демо-просмотр: реальные ставки и результаты отключены.");
-      return;
-    }
-    if (state.busy) return;
-    const bet = Math.floor(Number(state.bet) || 0);
-    if (bet < 1 || bet > state.balance) {
-      toast("Проверьте сумму ставки и баланс.");
-      return;
-    }
-    state.busy = true;
-    render();
-    try {
-      const response = await fetch("/api/upgrade", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Init-Data": tg.initData },
-        body: JSON.stringify({ bet, mult: state.mult }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Не удалось выполнить раунд.");
-      state.balance = Number(data.balance) || state.balance;
-      toast(data.win ? `Выигрыш: +${money(data.payout)}` : `Ставка потеряна: −${money(bet)}`);
-    } catch (err) {
-      toast(err.message || "Не удалось выполнить запрос.");
-    } finally {
-      state.busy = false;
-      render();
-    }
-  }
-  function contactAdmin() {
-    if (!state.adminId) {
-      toast("Чат администратора не настроен. Укажите ADMIN_IDS на сервере.");
-      return;
-    }
-    const deepLink = `tg://user?id=${encodeURIComponent(state.adminId)}`;
-    try {
-      if (tg && typeof tg.openLink === "function") tg.openLink(deepLink);
-      else window.location.href = deepLink;
-    } catch (_) {
-      toast(`Откройте Telegram и найдите администратора: ${state.adminId}`);
-    }
-  }
-  function continueDeposit() {
-    if (state.amount < 500 || state.amount > 100000) {
-      toast("Сумма пополнения должна быть от 500 до 100 000 ₽.");
-      return;
-    }
-    if (!state.live || !state.ready) {
-      toast("Демо-просмотр: платёж не создан и баланс не изменится.");
-      return;
-    }
-    if (state.method === "Реквизиты") {
-      contactAdmin();
-      return;
-    }
-    toast(`${state.method}: подключите API и webhook для создания счёта.`);
-  }
-  async function initialize() {
-    if (!tg) {
-      render();
-      return;
-    }
-    try { tg.ready(); tg.expand(); } catch (_) {}
-    $("#mockTgbar").style.display = "none";
-    if (!tg.initData) {
-      state.route = "welcome";
-      render();
-      return;
-    }
-    state.live = true;
-    try {
-      const response = await fetch("/api/me", { headers: { "X-Init-Data": tg.initData } });
-      if (!response.ok) throw new Error("Не удалось загрузить аккаунт.");
-      const user = await response.json();
-      state.balance = Number(user.balance) || 0;
-      state.withdrawable = state.balance;
-      state.bonus = 0;
-      state.banned = Boolean(user.banned);
-      state.adminId = user.admin_id || null;
-      state.userId = user.user_id || null;
-      state.profileName = tg.initDataUnsafe && tg.initDataUnsafe.user
-        ? (tg.initDataUnsafe.user.username || tg.initDataUnsafe.user.first_name || "Игрок") : "Игрок";
-      state.ready = true;
-      if (state.route === "welcome" && localStorage.getItem("marnusgrade-age-ok") === "1") state.route = "home";
-    } catch (error) {
-      state.live = false;
-      state.ready = false;
-      toast(error.message || "Не удалось подключить аккаунт.");
-    }
-    render();
+  function navigate(route) {
+    if (S.route === "crash" && route !== "crash") crashStopLoops();
+    if (route === "deposit") S.dep.created = null;
+    S.route = route; S.tab = TAB_OF[route] || (NAV.some(([k]) => k === route) ? route : S.tab);
+    if (S.ready && GAME_ROUTES.includes(route)) clampBet();
+    render(); window.scrollTo({ top: 0, behavior: "smooth" });
+    if (!S.ready) return;
+    const load = { crash: crashLoad, mines: mnLoad, wallet: walletLoad, deposit: async () => { await act(async () => { S.wal = await api("/api/wallet", { action: "summary" }); applySummary(S.wal); render(); }); },
+      withdraw: async () => { await act(async () => { S.wal = await api("/api/wallet", { action: "summary" }); applySummary(S.wal); render(); }); },
+      history: () => historyLoad(false), bonuses: bonusLoad, friends: friendsLoad, security: securityLoad, fair: fairLoad }[route];
+    if (load) load();
   }
 
-  document.addEventListener("click", (event) => {
-    const target = event.target.closest("button, [data-route]");
-    if (!target) return;
-    if (target.dataset.route) { navigate(target.dataset.route); return; }
-    if (target.dataset.filter) {
-      state.filter = target.dataset.filter;
-      $$(".pills .pill").forEach((b) => b.classList.toggle("selected", b === target));
-      $$("#filteredGames .game-card").forEach((card) => {
-        card.style.display = state.filter === "Слоты" ? "none" : "";
-      });
-      let notice = $("#slotsNotice");
-      if (state.filter === "Слоты" && !notice) {
-        notice = document.createElement("div");
-        notice.id = "slotsNotice";
-        notice.className = "feature-card";
-        notice.textContent = "Слоты скоро появятся";
-        $("#filteredGames").after(notice);
-      } else if (state.filter !== "Слоты" && notice) {
-        notice.remove();
-      }
-      return;
+  // ---------- события ----------
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest("button, [data-route]");
+    if (!t || t.disabled) return;
+    const d = t.dataset;
+    if (d.route) return navigate(d.route);
+    if (d.filter) { S.filter = d.filter; $$(".pills .pill").forEach((b) => b.classList.toggle("selected", b === t)); return applyGameFilter(); }
+    if (d.mult) { S.up.mult = Number(d.mult); S.up.result = null; return render(); }
+    if (d.mines) { S.mn.count = Number(d.mines); return render(); }
+    if (d.pick) { S.rl.pick = d.pick; return render(); }
+    if (d.cell !== undefined) return mnReveal(Number(d.cell));
+    if (d.method) { S.dep.method = d.method; return render(); }
+    if (d.amount) { S.dep.amount = Number(d.amount); return render(); }
+    if (d.wtype) { S.wd.type = d.wtype; return render(); }
+    if (d.hf) { S.histFilter = d.hf; return historyLoad(false); }
+    if (d.break) {
+      const ok = window.confirm("Вы уверены? Досрочно снять перерыв нельзя: игры и пополнение будут недоступны.");
+      if (!ok) return;
+      return act(async () => { const r = await api("/api/account", { action: "take_break", hours: Number(d.break) }); S.me.excluded_until = r.excluded_until; toast("Перерыв включён"); render(); });
     }
-    if (target.dataset.mult) {
-      state.mult = Number(target.dataset.mult);
-      render();
-      return;
-    }
-    if (target.dataset.method) {
-      state.method = target.dataset.method;
-      render();
-      return;
-    }
-    if (target.dataset.amount) {
-      state.amount = Number(target.dataset.amount);
-      render();
-      return;
-    }
-    if (target.dataset.withdrawType) {
-      state.withdrawType = target.dataset.withdrawType;
-      render();
-      return;
-    }
-    if (target.dataset.betType) {
-      state.betType = target.dataset.betType;
-      render();
-      return;
-    }
-    if (target.dataset.historyFilter) {
-      state.historyFilter = target.dataset.historyFilter;
-      render();
-      return;
-    }
-    switch (target.dataset.action) {
-      case "age-confirm":
-        localStorage.setItem("marnusgrade-age-ok", "1");
-        state.route = "home";
-        render();
-        break;
+    switch (d.action) {
+      case "age-confirm": localStorage.setItem("marnusgrade-age-ok", "1"); S.route = "home"; render(); break;
       case "upgrade": playUpgrade(); break;
-      case "deposit-continue": continueDeposit(); break;
-      case "contact-admin": contactAdmin(); break;
-      case "withdraw-request":
-        if (!state.live) toast("Демо-просмотр: заявка на вывод не создана.");
-        else if (state.withdrawType === "Реквизиты") contactAdmin();
-        else toast("Криптовывод не подключён: настройте проверенный платёжный процесс.");
+      case "cr-start": crashStart(); break;
+      case "cr-cash": crashCash(); break;
+      case "mn-start": mnStart(); break;
+      case "mn-cash": mnCash(); break;
+      case "roulette": playRoulette(); break;
+      case "slots": playSlots(); break;
+      case "bet-half": S.bet = Math.max(cfg().min_bet, Math.floor(S.bet / 2)); render(); break;
+      case "bet-double": S.bet = Math.min(cfg().max_bet, S.bet * 2); render(); break;
+      case "bet-max": S.bet = Math.max(cfg().min_bet, Math.min(cfg().max_bet, S.balance)); render(); break;
+      case "bonus-toggle": S.dep.bonus = !S.dep.bonus; render(); break;
+      case "deposit-go": {
+        const c = cfg(); if (!Number.isInteger(S.dep.amount) || S.dep.amount < c.min_deposit || S.dep.amount > c.max_deposit) return toast(`Сумма от ${money(c.min_deposit)} до ${money(c.max_deposit)}`);
+        depositGo(); break;
+      }
+      case "dep-open": if (S.dep.created && S.dep.created.pay_url) openLink(S.dep.created.pay_url); break;
+      case "dep-check": depositCheck(false); break;
+      case "dep-reset": clearInterval(S.dep.poll); S.dep.created = null; render(); break;
+      case "wd-max": S.wd.amount = S.withdrawable; render(); break;
+      case "wd-go": withdrawGo(); break;
+      case "hist-more": historyLoad(true); break;
+      case "promo": promoGo(); break;
+      case "copy-link":
+        if (S.ref && S.ref.link) { (navigator.clipboard ? navigator.clipboard.writeText(S.ref.link) : Promise.reject()).then(() => toast("Ссылка скопирована")).catch(() => toast(S.ref.link)); }
         break;
-      case "demo-game":
-      case "mine":
-        toast("Демо-просмотр: игровой раунд не запускается.");
+      case "invite": openLink(`https://t.me/share/url?url=${encodeURIComponent(S.ref.link)}&text=${encodeURIComponent("Го играть в MarnusGrade!")}`); break;
+      case "contact": { const m = S.me; openLink(m.support ? `https://t.me/${m.support.replace(/^@/, "")}` : `tg://user?id=${m.admin_id}`); break; }
+      case "limit-save": {
+        const v = $("#limitInput").value; if (!v) return toast("Введите сумму лимита");
+        act(async () => { await api("/api/account", { action: "set_limit", limit: Number(v) }); toast("Лимит сохранён"); await securityLoad(); });
         break;
-      case "bonus-toggle":
-        state.bonusOn = state.bonusOn === false;
-        render();
-        break;
-      case "promo": toast("Промокоды пока не подключены."); break;
-      case "invite": toast("Ссылка-приглашение пока не настроена."); break;
-      case "copy-link": toast("Ссылка приглашения пока не настроена."); break;
-      case "help": toast("Все игровые результаты проверяются сервером."); break;
-      case "bet-half":
-        state.bet = Math.max(1, Math.floor(state.bet / 2));
-        render();
-        break;
-      case "bet-double":
-        state.bet = Math.min(state.balance || state.bet * 2, state.bet * 2);
-        render();
-        break;
-      case "bet-max":
-        state.bet = state.balance || state.bet;
-        render();
+      }
+      case "seed-save": act(async () => { await api("/api/account", { action: "client_seed", client_seed: $("#clientSeed").value }); toast("Client seed сохранён"); await fairLoad(); }); break;
+      case "seed-rotate":
+        if (!window.confirm("Сменить серверный сид? Текущий будет раскрыт.")) break;
+        act(async () => { const r = await api("/api/account", { action: "rotate_seed" }); await fairLoad(); S.fair.revealed = r.revealed; toast("Сид сменён, прежний раскрыт"); render(); });
         break;
       default: break;
     }
   });
-  document.addEventListener("input", (event) => {
-    const target = event.target;
-    if (target.id === "gameSearch") {
-      state.search = target.value;
-      $$(".game-card", $("#filteredGames")).forEach((card) => {
-        card.style.display = card.textContent.toLowerCase().includes(state.search.toLowerCase()) ? "" : "none";
-      });
-    } else if (target.dataset.input === "deposit") {
-      const n = Math.max(0, Math.floor(Number(target.value) || 0));
-      state.amount = n;
-      // Keep the field stable while updating the totals and selected preset.
-      const page = $("#screen");
-      const rows = $$(".summary-row", page);
-      if (rows.length >= 3) {
-        rows[0].lastElementChild.textContent = money(n);
-        rows[2].lastElementChild.textContent = money(state.bonusOn === false ? n : n * 2);
-      }
-      const button = $('[data-action="deposit-continue"]', page);
-      if (button) button.textContent = `Продолжить · ${money(n)}`;
-      $$(".amount-presets .pill", page).forEach((b) => b.classList.toggle("selected", Number(b.dataset.amount) === n));
-    } else if (target.dataset.input === "bet") {
-      const n = Math.floor(Number(target.value) || 0);
-      state.bet = n;
-      const summary = $(".summary-row strong");
-      if (summary && ["upgrade", "roulette"].includes(state.route)) {
-        summary.textContent = money(n * (state.route === "upgrade" ? state.mult : 2));
-      }
-    }
+  document.addEventListener("input", (e) => {
+    const t = e.target, k = t.dataset && t.dataset.input;
+    if (t.id === "gameSearch") { S.search = t.value; applyGameFilter(); return; }
+    if (!k) return;
+    if (k === "bet") {
+      S.bet = Math.floor(Number(t.value) || 0);
+      const up = $("#upWin"); if (up) up.textContent = money(S.bet * S.up.mult);
+      const rl = $("#rlWin"); if (rl) rl.textContent = money(S.bet * (cfg().roulette.find((p) => p.id === S.rl.pick) || { mult: 2 }).mult);
+    } else if (k === "auto") S.cr.auto = t.value;
+    else if (k === "deposit") {
+      S.dep.amount = Math.max(0, Math.floor(Number(t.value) || 0));
+      const w = S.wal, c = cfg(), elig = w ? w.bonus_eligible : true;
+      const b = elig && S.dep.bonus ? Math.min(Math.floor((S.dep.amount * c.bonus.pct) / 100), c.bonus.max) : 0;
+      $("#dpAmt").textContent = money(S.dep.amount); $("#dpTotal").textContent = money(S.dep.amount + b); $("#dpBtn").textContent = `Продолжить · ${money(S.dep.amount)}`;
+      $$(".amount-presets .pill").forEach((p) => p.classList.toggle("selected", Number(p.dataset.amount) === S.dep.amount));
+    } else if (k === "wd-details") S.wd.details = t.value;
+    else if (k === "wd-amount") S.wd.amount = Math.floor(Number(t.value) || 0);
   });
-  document.addEventListener("change", (event) => {
-    if (event.target.id === "withdrawAmount") {
-      const row = event.target.closest("main").querySelectorAll(".summary-row")[1];
-      if (row) row.lastElementChild.textContent = money(event.target.value);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && S.ready && S.route === "crash") crashLoad(); });
+
+  // ---------- запуск ----------
+  async function init() {
+    render();
+    if (!tg || !tg.initData) { S.gate = true; return render(); }
+    try { tg.ready(); tg.expand(); } catch (_) {}
+    try {
+      const me = await api("/api/me");
+      S.me = me; S.cfg = me.config; S.ready = true;
+      setBalance(me.balance); S.withdrawable = me.withdrawable; S.bonusLocked = me.bonus_locked;
+      S.bet = Math.max(me.config.min_bet, 100);
+      if (S.route === "welcome" && localStorage.getItem("marnusgrade-age-ok") === "1") S.route = "home";
+      render();
+      // продолжение незавершённых раундов
+      const [c, m] = await Promise.allSettled([api("/api/game", { game: "crash", action: "state" }), api("/api/game", { game: "mines", action: "state" })]);
+      if (c.status === "fulfilled" && c.value.round && c.value.round.status === "active") { toast("У вас есть незавершённый раунд Crash"); }
+      if (m.status === "fulfilled" && m.value.round && m.value.round.status === "active") { toast("У вас есть незавершённый раунд Mines"); }
+    } catch (e) {
+      if (e.status === 401) S.gate = true; else toast(e.message);
+      render();
     }
-  });
-  render();
-  initialize();
+  }
+  init();
 })();

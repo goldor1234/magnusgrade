@@ -1,8 +1,12 @@
 {
   "name": "magnusgrade",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "engines": { "node": "22.x" },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "rtp-check": "npx tsx scripts/rtp-check.ts"
+  },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",
     "grammy": "^1.30.0"

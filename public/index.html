@@ -255,29 +255,46 @@
       .page-title { font-size: 26px; }
       .quick-inline { gap: 9px; }
     }
+
+    .mine-cell.bomb { background: #3a1d1d; color: #ff8a8a; border-color: #7a3a3a; }
+    .mine-cell.hit { background: #7a2323; color: #fff; }
+    .mine-cell.dim { opacity: .55; }
+    .mine-cell:disabled { cursor: default; }
+    .primary-btn:disabled, .secondary-btn:disabled { opacity: .55; cursor: default; }
+    .result-card { margin: 14px 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); text-align: center; }
+    .result-card strong { display: block; font-size: 22px; }
+    .result-card small { color: var(--muted); font-size: 11px; }
+    .result-card.win { border-color: #4f7a4f; } .result-card.lose { border-color: #6a3a3a; }
+    .slot-reels { display: flex; gap: 10px; justify-content: center; margin: 18px 0; }
+    .slot-reel { width: 88px; height: 98px; display: grid; place-items: center; font-size: 46px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); }
+    .slot-reel.spin { animation: reelspin .12s linear infinite; }
+    @keyframes reelspin { 0% { transform: translateY(-5px); opacity: .6; } 50% { transform: translateY(5px); opacity: 1; } 100% { transform: translateY(-5px); opacity: .6; } }
+    .roul-ball { width: 92px; height: 92px; margin: 14px auto; border-radius: 50%; display: grid; place-items: center; font-size: 36px; font-weight: 800; background: #242424; }
+    .roul-ball.red, .roul-chip.red { background: #8f2a2a; color: #fff; } .roul-ball.black, .roul-chip.black { background: #1c1c1c; color: #fff; border: 1px solid #444; } .roul-ball.green, .roul-chip.green { background: #2c7a43; color: #fff; }
+    .roul-chip { min-width: 40px; height: 40px; display: inline-grid; place-items: center; border-radius: 50%; font-weight: 700; margin: 3px; }
+    .paytable { margin-top: 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 13px; color: var(--muted); }
+    .paytable span:nth-child(even) { text-align: right; color: var(--text); }
+    .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11px; word-break: break-all; color: var(--muted); }
+    .gate { min-height: 70vh; display: grid; place-content: center; text-align: center; gap: 12px; padding: 0 28px; }
+    .gate h1 { font-size: 26px; margin: 0; } .gate p { color: var(--muted); margin: 0; }
+    .list-amount.plus { color: #8fd18f; }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
     }
   </style>
 </head>
 <body>
-  <div class="mock-tgbar" id="mockTgbar" aria-hidden="true">
-    <button type="button" tabindex="-1">×</button>
-    <div><strong>MarnusGrade</strong><small>мини-приложение</small></div>
-    <button type="button" tabindex="-1">···</button>
-  </div>
   <div class="app-shell">
     <header class="brand-row" id="brandRow">
       <div class="brand"><img class="brand-mark" src="./marnusgrade-mark.png" alt=""><span class="brand-name">MarnusGrade</span></div>
       <button class="balance-pill" type="button" data-route="deposit" aria-label="Пополнить баланс">
-        <span id="headerBalance">12 450 ₽</span><span class="plus">＋</span>
+        <span id="headerBalance">0 ₽</span><span class="plus">＋</span>
       </button>
     </header>
-    <div class="live-badge" id="demoBadge">Демо-просмотр · операции не выполняются</div>
     <main id="screen" aria-live="polite"></main>
   </div>
   <nav class="bottom-nav" id="bottomNav" aria-label="Основная навигация"></nav>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script defer src="./app.js?v=20261128-1"></script>
+  <script defer src="./app.js?v=20261129-1"></script>
 </body>
 </html>
