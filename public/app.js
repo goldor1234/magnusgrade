@@ -5,7 +5,7 @@
   const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
 
   const S = {
-    route: localStorage.getItem("marnusgrade-age-ok") === "1" ? "home" : "welcome",
+    route: localStorage.getItem("Magnusgrade-age-ok") === "1" ? "home" : "welcome",
     tab: "home", ready: false, gate: false, me: null, cfg: null,
     balance: 0, withdrawable: 0, bonusLocked: 0,
     bet: 100, filter: "Все", search: "", histFilter: "Все",
@@ -70,7 +70,7 @@
     <span class="game-art">${g.art}</span><span class="game-name">${g.title}</span><span class="game-desc">${g.desc}</span></button>`;
   const dial = (chance, label = "шанс успеха", o = {}) => {
     const c = 2 * Math.PI * 83;
-    const center = o.center || (label === "MarnusGrade" ? '<img class="dial-logo" src="./marnusgrade-mark.png" alt="MarnusGrade">' : `<strong>${chance}%</strong><small>${label}</small>`);
+    const center = o.center || (label === "MagnusGrade" ? '<img class="dial-logo" src="./Magnusgrade-mark.png" alt="MagnusGrade">' : `<strong>${chance}%</strong><small>${label}</small>`);
     const ptr = o.ptr != null ? `<div class="dial-ptr" id="dialPtr" style="transform:rotate(${o.ptr}deg)"><i></i></div>` : "";
     return `<div class="round-center"><div class="dial ${o.cls || ""}" aria-label="${chance}%"><svg viewBox="0 0 220 220" aria-hidden="true">
       <circle class="dial-track" cx="110" cy="110" r="83"/><circle class="dial-glow" cx="110" cy="110" r="63"/>
@@ -92,7 +92,7 @@
     return `${head("Игра начинается здесь", "Твой ход. Твои правила.")}
       <button class="hero" data-route="deposit" style="width:100%;text-align:left">
         <span class="hero-eyebrow">Бонус к депозиту</span><h2>Больше игры.<br>Больше моментов.</h2>
-        <span class="chip-light">Бонус +${b.pct}%</span><img class="hero-mark" src="./marnusgrade-mark.png" alt=""></button>
+        <span class="chip-light">Бонус +${b.pct}%</span><img class="hero-mark" src="./Magnusgrade-mark.png" alt=""></button>
       ${section("Оригинальные игры", "Все →", "games")}<div class="game-grid">${games.map(gameCard).join("")}</div>
       <p class="minor-note">18+ · Играйте ответственно</p>`;
   }
@@ -100,7 +100,7 @@
     return `<div class="games-page">${head("Все игры", "Найди свой ритм")}
       <label class="search-box"><span aria-hidden="true">⌕</span><input id="gameSearch" type="search" placeholder="Название игры" value="${esc(S.search)}"></label>
       <div class="pills">${["Все", "Оригинальные", "Слоты"].map((x) => `<button class="pill ${S.filter === x ? "selected" : ""}" data-filter="${x}">${x}</button>`).join("")}</div>
-      <p class="overline">MARNUSGRADE ORIGINALS</p>
+      <p class="overline">MagnusGRADE ORIGINALS</p>
       <div class="game-grid" id="filteredGames">${games.map(gameCard).join("")}</div>
       <button class="wide-card" style="width:100%;margin-top:18px" data-route="fair"><span>Проверяемая честность<small class="sub">Каждый раунд можно перепроверить</small></span><span class="arrow">→</span></button></div>`;
   }
@@ -541,7 +541,7 @@
       <label class="section-label" style="margin-top:20px" for="promo">Промокод</label>
       <div class="input-box"><input id="promo" data-input="promo" maxlength="32" placeholder="Введите промокод" autocapitalize="characters"><div class="quick-inline"><button data-action="promo">Активировать</button></div></div>
       <button class="primary-btn" style="margin-top:22px" data-route="deposit">Пополнить с бонусом</button>
-      <button class="wide-card" style="width:100%;margin-top:14px" data-route="friends"><span>Друзья в MarnusGrade<small class="sub">Приглашай друзей и получай бонус</small></span><span class="arrow">→</span></button>
+      <button class="wide-card" style="width:100%;margin-top:14px" data-route="friends"><span>Друзья в MagnusGrade<small class="sub">Приглашай друзей и получай бонус</small></span><span class="arrow">→</span></button>
       <p class="minor-note">Бонусные средства нельзя вывести, пока не выполнен вейджер. Промокоды: вейджер ×${b ? b.rules.promo_wager : "—"}.</p>`;
   }
   async function bonusLoad() { await act(async () => { S.bonus = await api("/api/account", { action: "bonus" }); render(); }); }
@@ -554,7 +554,7 @@
   }
   function friends() {
     const r = S.ref, c = cfg().referral;
-    return `${head("Друзья в MarnusGrade", "Играть интереснее вместе")}
+    return `${head("Друзья в MagnusGrade", "Играть интереснее вместе")}
       <div class="hero hero-friends"><span class="hero-eyebrow">Приглашай друзей</span><h2>${c.pct}%</h2><strong>От первого депозита друга</strong><p class="hero-caption">Бонус до ${money(c.max)} · вейджер ×${c.wager}</p></div>
       <div class="game-grid" style="margin-top:17px"><div class="feature-card"><strong style="font-size:25px">${r ? r.friends : "…"}</strong><p>Друзей</p></div><div class="feature-card"><strong style="font-size:25px">${r ? money(r.earned) : "…"}</strong><p>Начислено</p></div></div>
       <div class="form-block"><label class="section-label">Ваша ссылка</label><div class="wide-card" style="cursor:default"><span class="title mono" style="font-size:12px">${r && r.link ? esc(r.link) : "Ссылка недоступна"}</span><button class="text-link" data-action="copy-link">Копировать</button></div></div>
@@ -570,7 +570,7 @@
     return `${head("Профиль", "Твой аккаунт в одном месте")}
       <div class="profile-card"><strong>@${esc(m.name)}</strong><small>ID ${m.user_id}</small></div>
       ${rows.map(([t, sub, r]) => `<button class="wide-card" style="width:100%" data-route="${r}"><span>${t}<small class="sub">${sub}</small></span><span class="arrow">→</span></button>`).join("")}
-      <p class="center-note" style="margin-top:27px">MarnusGrade　/　18+</p>`;
+      <p class="center-note" style="margin-top:27px">MagnusGrade　/　18+</p>`;
   }
   function security() {
     const w = S.wal, m = S.me, lim = w && w.deposit_limit != null ? w.deposit_limit : null;
@@ -618,14 +618,14 @@
   // ---------- вход / блокировки ----------
   function welcome() {
     return `<section class="welcome">
-      <div class="welcome-top"><div class="brand"><img class="brand-mark" src="./marnusgrade-mark.png" alt=""><span class="brand-name">MarnusGrade</span></div><span class="age-chip">18+</span></div>
+      <div class="welcome-top"><div class="brand"><img class="brand-mark" src="./Magnusgrade-mark.png" alt=""><span class="brand-name">MagnusGrade</span></div><span class="age-chip">18+</span></div>
       <h1>Всё решает<br>твой ход.</h1><p class="lead">Чистая игра. Ничего лишнего.</p>
-      ${dial(45, "MarnusGrade")}
+      ${dial(45, "MagnusGrade")}
       <div class="game-types">UPGRADE　/　CRASH　/　MINES　/　ROULETTE　/　SLOTS</div>
       <button class="primary-btn" data-action="age-confirm">Мне есть 18 — продолжить</button>
       <p class="minor-note">Нажимая кнопку, вы подтверждаете совершеннолетие<br>и принимаете правила и политику конфиденциальности.</p>
       <p class="minor-note">Играйте ответственно. Установите личные лимиты.</p>
-      <div class="welcome-footer">MARNUSGRADE　/　TELEGRAM MINI APP</div></section>`;
+      <div class="welcome-footer">MagnusGRADE　/　TELEGRAM MINI APP</div></section>`;
   }
   const gate = (title, text) => `<section class="gate"><h1>${title}</h1><p>${text}</p></section>`;
 
@@ -697,7 +697,7 @@
       return act(async () => { const r = await api("/api/account", { action: "take_break", hours: Number(d.break) }); S.me.excluded_until = r.excluded_until; toast("Перерыв включён"); render(); });
     }
     switch (d.action) {
-      case "age-confirm": localStorage.setItem("marnusgrade-age-ok", "1"); S.route = "home"; render(); break;
+      case "age-confirm": localStorage.setItem("Magnusgrade-age-ok", "1"); S.route = "home"; render(); break;
       case "upgrade": playUpgrade(); break;
       case "cr-start": crashStart(); break;
       case "cr-cash": crashCash(); break;
@@ -723,7 +723,7 @@
       case "copy-link":
         if (S.ref && S.ref.link) { (navigator.clipboard ? navigator.clipboard.writeText(S.ref.link) : Promise.reject()).then(() => toast("Ссылка скопирована")).catch(() => toast(S.ref.link)); }
         break;
-      case "invite": openLink(`https://t.me/share/url?url=${encodeURIComponent(S.ref.link)}&text=${encodeURIComponent("Го играть в MarnusGrade!")}`); break;
+      case "invite": openLink(`https://t.me/share/url?url=${encodeURIComponent(S.ref.link)}&text=${encodeURIComponent("Го играть в MagnusGrade!")}`); break;
       case "contact": { const m = S.me; openLink(m.support ? `https://t.me/${m.support.replace(/^@/, "")}` : `tg://user?id=${m.admin_id}`); break; }
       case "limit-save": {
         const v = $("#limitInput").value; if (!v) return toast("Введите сумму лимита");
@@ -768,7 +768,7 @@
       S.me = me; S.cfg = me.config; S.ready = true;
       setBalance(me.balance); S.withdrawable = me.withdrawable; S.bonusLocked = me.bonus_locked;
       S.bet = Math.max(me.config.min_bet, 100);
-      if (S.route === "welcome" && localStorage.getItem("marnusgrade-age-ok") === "1") S.route = "home";
+      if (S.route === "welcome" && localStorage.getItem("Magnusgrade-age-ok") === "1") S.route = "home";
       render();
       // продолжение незавершённых раундов
       const [c, m] = await Promise.allSettled([api("/api/game", { game: "crash", action: "state" }), api("/api/game", { game: "mines", action: "state" })]);
