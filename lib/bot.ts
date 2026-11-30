@@ -74,9 +74,9 @@ bot.command("start", async (ctx) => {
     "🔮 Добро пожаловать в MarnusGrade!\n\n" +
     `Баланс: ${f(user.balance)}\n\n` +
     "Игры: Апгрейд, Crash, Mines, Рулетка, Слоты. Пополнение, бонусы и вывод — в приложении.\n\n" +
-    "18+ · Играйте ответственно.\n\n/app — открыть приложение\n/profile — профиль\n/history — история";
+    "18+ · Играйте ответственно.";
   try {
-    await ctx.replyWithPhoto(`${APP}/marnusgrade-welcome.png`, { caption: text, reply_markup: startKb(id) });
+    await ctx.replyWithPhoto(`${APP}/welcome-banner.png`, { caption: text, reply_markup: startKb(id) });
   } catch (e: any) {
     console.error("replyWithPhoto failed:", e?.message || e);
     await ctx.reply(text, { reply_markup: startKb(id) });
