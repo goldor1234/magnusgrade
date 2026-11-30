@@ -278,6 +278,17 @@
     .gate { min-height: 70vh; display: grid; place-content: center; text-align: center; gap: 12px; padding: 0 28px; }
     .gate h1 { font-size: 26px; margin: 0; } .gate p { color: var(--muted); margin: 0; }
     .list-amount.plus { color: #8fd18f; }
+
+    .dial-ptr { position: absolute; inset: 0; pointer-events: none; will-change: transform; }
+    .dial-ptr i { position: absolute; left: 50%; top: 12.3%; width: 15px; height: 15px; margin: -7.5px 0 0 -7.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 12px #fff; }
+    .dial-ptr::after { content: ""; position: absolute; left: 50%; top: 12.3%; width: 2px; height: 13%; margin-left: -1px; background: linear-gradient(#fffc, transparent); }
+    .dial.spinning .dial-arc { opacity: .5; }
+    .dial.win .dial-arc { stroke: #8fd18f; filter: drop-shadow(0 0 7px #4f9f4f); }
+    .dial.lose .dial-arc { stroke: #e07a7a; }
+    .dial.win .dial-center strong { color: #8fd18f; } .dial.lose .dial-center strong { color: #e07a7a; }
+    .dial.win { animation: dialpop .5s ease-out; } .dial.lose { animation: dialshake .4s ease-out; }
+    @keyframes dialpop { 0% { transform: scale(1); } 40% { transform: scale(1.06); } 100% { transform: scale(1); } }
+    @keyframes dialshake { 0%,100% { transform: translateX(0); } 20% { transform: translateX(-6px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(3px); } }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
     }
@@ -295,6 +306,6 @@
   </div>
   <nav class="bottom-nav" id="bottomNav" aria-label="Основная навигация"></nav>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script defer src="./app.js?v=20261129-1"></script>
+  <script defer src="./app.js?v=20261130-1"></script>
 </body>
 </html>

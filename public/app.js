@@ -9,7 +9,7 @@
     tab: "home", ready: false, gate: false, me: null, cfg: null,
     balance: 0, withdrawable: 0, bonusLocked: 0,
     bet: 100, filter: "Все", search: "", histFilter: "Все",
-    up: { mult: 2, busy: false, result: null },
+    up: { mult: 2, busy: false, result: null, angle: null },
     cr: { view: null, recent: [], t0: 0, busy: false, auto: "", poll: 0, raf: 0 },
     mn: { view: null, busy: false, count: 3 },
     rl: { pick: "red", busy: false, result: null, last: [] },
@@ -68,14 +68,15 @@
   const GAME_ROUTES = ["upgrade", "crash", "mines", "roulette", "slots"];
   const gameCard = (g) => `<button class="game-card ${g.title === "Апгрейд" ? "light" : ""}" data-route="${g.route}">
     <span class="game-art">${g.art}</span><span class="game-name">${g.title}</span><span class="game-desc">${g.desc}</span></button>`;
-  const dial = (chance, label = "шанс успеха") => {
+  const dial = (chance, label = "шанс успеха", o = {}) => {
     const c = 2 * Math.PI * 83;
-    const center = label === "MarnusGrade" ? '<img class="dial-logo" src="./marnusgrade-mark.png" alt="MarnusGrade">' : `<strong>${chance}%</strong><small>${label}</small>`;
-    return `<div class="round-center"><div class="dial"><svg viewBox="0 0 220 220" aria-hidden="true">
+    const center = o.center || (label === "MarnusGrade" ? '<img class="dial-logo" src="./marnusgrade-mark.png" alt="MarnusGrade">' : `<strong>${chance}%</strong><small>${label}</small>`);
+    const ptr = o.ptr != null ? `<div class="dial-ptr" id="dialPtr" style="transform:rotate(${o.ptr}deg)"><i></i></div>` : "";
+    return `<div class="round-center"><div class="dial ${o.cls || ""}" aria-label="${chance}%"><svg viewBox="0 0 220 220" aria-hidden="true">
       <circle class="dial-track" cx="110" cy="110" r="83"/><circle class="dial-glow" cx="110" cy="110" r="63"/>
       <circle class="dial-arc" cx="110" cy="110" r="83" stroke-dasharray="${(chance / 100) * c} ${c}"/>
       <circle cx="110" cy="110" r="105" fill="none" stroke="#555" stroke-width="1" stroke-dasharray="1 6"/></svg>
-      <div class="dial-center">${center}</div></div></div>`;
+      ${ptr}<div class="dial-center">${center}</div></div></div>`;
   };
   const betTools = (disabled = false) => `<label class="section-label">Сумма ставки</label>
     <div class="input-box"><input id="betInput" data-input="bet" type="number" inputmode="numeric" min="${cfg().min_bet}" value="${S.bet}" ${disabled ? "disabled" : ""} aria-label="Сумма ставки">
@@ -115,22 +116,57 @@
   // ---------- Апгрейд ----------
   function upgrade() {
     const u = S.up, opt = cfg().multipliers.find((x) => x.m === u.mult) || cfg().multipliers[0];
+    const done = u.result && !u.busy;
+    const center = u.busy ? "<strong>…</strong><small>крутим</small>"
+      : done ? `<strong>${u.result.rollPct}</strong><small>выпало · нужно &lt; ${opt.chance}</small>` : null;
     return `${head("Апгрейд", "Больше множитель — меньше шанс")}
-      ${dial(Math.round(opt.chance))}
-      <div class="multiplier-row">${cfg().multipliers.map((x) => `<button class="pill ${u.mult === x.m ? "selected" : ""}" data-mult="${x.m}">×${x.m}</button>`).join("")}</div>
+      ${dial(opt.chance, "шанс успеха", { ptr: u.busy ? (u.angle ?? 0) : u.angle, cls: u.busy ? "spinning" : done ? (u.result.win ? "win" : "lose") : "", center })}
+      <div class="multiplier-row">${cfg().multipliers.map((x) => `<button class="pill ${u.mult === x.m ? "selected" : ""}" data-mult="${x.m}" ${u.busy ? "disabled" : ""}>×${x.m}</button>`).join("")}</div>
       ${betTools(u.busy)}<div class="summary-row"><span>Возможный выигрыш</span><strong id="upWin">${money(S.bet * u.mult)}</strong></div>
-      <button class="primary-btn" data-action="upgrade" ${u.busy ? "disabled" : ""}>${u.busy ? "Проверяем…" : "Апгрейд　→"}</button>
-      ${resultCard(u.result)}<p class="minor-note">Шанс ${opt.chance}% · Результат считает сервер · <a data-route="fair" style="text-decoration:underline">проверить честность</a></p>`;
+      <button class="primary-btn" data-action="upgrade" ${u.busy ? "disabled" : ""}>${u.busy ? "Крутим…" : "Апгрейд　→"}</button>
+      ${resultCard(done ? u.result : null)}<p class="minor-note">Шанс ${opt.chance}% · Результат считает сервер · <a data-route="fair" style="text-decoration:underline">проверить честность</a></p>`;
   }
+  const haptic = (kind) => { try { const h = tg && tg.HapticFeedback; if (!h) return; if (kind === "tick") h.impactOccurred("light"); else h.notificationOccurred(kind); } catch (_) {} };
+  const reducedMotion = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  /** Крутит стрелку, пока сервер считает бросок, затем плавно тормозит ровно на выпавшем значении. */
   async function playUpgrade() {
     const u = S.up; if (u.busy) return; clampBet();
-    u.busy = true; render();
-    await act(async () => {
-      const d = await api("/api/game", { game: "upgrade", bet: S.bet, mult: u.mult });
-      setBalance(d.balance);
-      u.result = { win: d.win, title: d.win ? `Выигрыш +${money(d.payout)}` : `Проигрыш −${money(S.bet)}`, sub: `Выпало ${(d.roll * 100).toFixed(2)} при шансе ${(d.chance * 100).toFixed(2)}% · раунд #${d.round}` };
+    u.busy = true; u.result = null; render();
+    const ptr = $("#dialPtr"), reduce = reducedMotion();
+    let angle = u.angle ?? 0, spinning = true, raf = 0, last = performance.now();
+    const spin = (now) => {
+      if (!spinning) return;
+      angle += (900 * (now - last)) / 1000; last = now;
+      if (ptr) ptr.style.transform = `rotate(${angle}deg)`;
+      raf = requestAnimationFrame(spin);
+    };
+    if (!reduce) { raf = requestAnimationFrame(spin); haptic("tick"); }
+    let d;
+    try {
+      [d] = await Promise.all([api("/api/game", { game: "upgrade", bet: S.bet, mult: u.mult }), new Promise((ok) => setTimeout(ok, reduce ? 0 : 900))]);
+    } catch (e) {
+      spinning = false; cancelAnimationFrame(raf); u.busy = false; u.angle = null;
+      if (e.status === 401) S.gate = true; else toast(e.message);
+      render(); return;
+    }
+    spinning = false; cancelAnimationFrame(raf);
+    const target = d.roll * 360, a0 = angle % 360;
+    const total = 720 + ((target - a0 + 360) % 360); // ещё два оборота и точная остановка на значении броска
+    const dur = reduce ? 0 : 2400;
+    await new Promise((done) => {
+      const t0 = performance.now();
+      const step = (now) => {
+        const p = dur ? Math.min(1, (now - t0) / dur) : 1;
+        const a = a0 + total * (1 - Math.pow(1 - p, 3)); // ease-out
+        const el = $("#dialPtr"); if (el) el.style.transform = `rotate(${a}deg)`;
+        if (p < 1) requestAnimationFrame(step); else done();
+      };
+      requestAnimationFrame(step);
     });
-    u.busy = false; render();
+    u.angle = target;
+    setBalance(d.balance);
+    u.result = { win: d.win, rollPct: (d.roll * 100).toFixed(2), title: d.win ? `Выигрыш +${money(d.payout)}` : `Проигрыш −${money(S.bet)}`, sub: `Выпало ${(d.roll * 100).toFixed(2)} при шансе ${(d.chance * 100).toFixed(2)}% · раунд #${d.round}` };
+    u.busy = false; haptic(d.win ? "success" : "error"); render();
   }
 
   // ---------- Crash ----------
@@ -586,7 +622,7 @@
     const d = t.dataset;
     if (d.route) return navigate(d.route);
     if (d.filter) { S.filter = d.filter; $$(".pills .pill").forEach((b) => b.classList.toggle("selected", b === t)); return applyGameFilter(); }
-    if (d.mult) { S.up.mult = Number(d.mult); S.up.result = null; return render(); }
+    if (d.mult) { S.up.mult = Number(d.mult); S.up.result = null; S.up.angle = null; return render(); }
     if (d.mines) { S.mn.count = Number(d.mines); return render(); }
     if (d.pick) { S.rl.pick = d.pick; return render(); }
     if (d.cell !== undefined) return mnReveal(Number(d.cell));
