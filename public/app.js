@@ -17,7 +17,7 @@
     wal: null, hist: { items: [], more: false, loading: false }, bonus: null, ref: null, fair: null,
     dep: { method: null, amount: 1000, bonus: true, created: null, poll: 0 },
     wd: { type: "requisites", details: "", amount: 1000 },
-    toastTimer: 0, token: 0,
+    toastTimer: 0, token: 0, stack: [],
   };
 
   // ---------- утилиты ----------
@@ -537,7 +537,7 @@
   async function depositCheck(silent) {
     await act(async () => {
       const r = await api("/api/wallet", { action: "check" });
-      if (r.credited > 0) { clearInterval(S.dep.poll); setBalance(r.balance); S.dep.created = null; toast(`Зачислено ${money(r.credited)}`); navigate("wallet"); }
+      if (r.credited > 0) { clearInterval(S.dep.poll); setBalance(r.balance); S.dep.created = null; toast(`Зачислено ${money(r.credited)}`); navigate("wallet", { replace: true }); }
       else if (!silent) toast("Оплата пока не найдена. Если вы уже оплатили — подождите минуту.");
     });
   }
@@ -563,7 +563,7 @@
     const w = S.wd, btn = $("#wdBtn"); if (btn) btn.disabled = true;
     await act(async () => {
       const r = await api("/api/wallet", { action: "withdraw", amount: Number(w.amount), method: w.type, details: w.details });
-      setBalance(r.balance); toast(`Заявка #${r.id} создана`); w.details = ""; await walletLoad(); navigate("wallet");
+      setBalance(r.balance); toast(`Заявка #${r.id} создана`); w.details = ""; await walletLoad(); navigate("wallet", { replace: true });
     });
     if (btn) btn.disabled = false;
   }
@@ -710,6 +710,9 @@
     else if (!S.ready) html = gate("Загрузка…", "Подключаем аккаунт");
     else if (S.me.banned) html = gate("Доступ закрыт", "Ваш аккаунт заблокирован. Обратитесь в поддержку.");
     else html = (PAGES[S.route] || home)();
+    const showBack = !welcomeMode && !blocked && isSub(S.route);
+    if (showBack) html = `<button class="back-btn" data-action="back" aria-label="Назад"><span aria-hidden="true">‹</span> Назад</button>` + html;
+    try { if (tg && tg.BackButton) { if (showBack) tg.BackButton.show(); else tg.BackButton.hide(); } } catch (_) {}
     const keep = document.activeElement && document.activeElement.id;
     const val = keep && document.activeElement.value, pos = keep && document.activeElement.selectionStart;
     $("#screen").innerHTML = html;
@@ -720,7 +723,13 @@
     $("#bottomNav").innerHTML = NAV.map(([id, label]) => `<button class="nav-item ${S.tab === id ? "active" : ""}" data-route="${id}"><span class="nav-icon">${ICONS[id]}</span><small>${label}</small></button>`).join("");
     crashDraw();
   }
-  function navigate(route) {
+  const PARENT = { upgrade: "games", crash: "games", mines: "games", roulette: "games", slots: "games", deposit: "wallet", withdraw: "wallet", history: "wallet", friends: "bonuses", security: "profile", support: "profile", fair: "profile" };
+  const isSub = (r) => !!PARENT[r];
+  /** opts.root — переход из нижнего меню (сбрасывает историю), opts.back — возврат, opts.replace — без записи в историю */
+  function navigate(route, opts = {}) {
+    if (!opts.back && !opts.replace && route !== S.route) {
+      if (opts.root) S.stack = []; else { S.stack.push(S.route); if (S.stack.length > 20) S.stack.shift(); }
+    }
     if (S.route === "crash" && route !== "crash") crashStopLoops();
     if (route === "deposit") S.dep.created = null;
     S.route = route; S.tab = TAB_OF[route] || (NAV.some(([k]) => k === route) ? route : S.tab);
@@ -733,12 +742,19 @@
     if (load) load();
   }
 
+  function goBack() {
+    if (S.route === "welcome" || !isSub(S.route)) return;
+    let to = S.stack.pop();
+    while (to === S.route) to = S.stack.pop(); // не возвращаемся на тот же экран
+    navigate(to || PARENT[S.route] || "home", { back: true });
+  }
+
   // ---------- события ----------
   document.addEventListener("click", (e) => {
     const t = e.target.closest("button, [data-route]");
     if (!t || t.disabled) return;
     const d = t.dataset;
-    if (d.route) return navigate(d.route);
+    if (d.route) return navigate(d.route, { root: !!t.closest("#bottomNav") });
     if (d.filter) { S.filter = d.filter; $$(".pills .pill").forEach((b) => b.classList.toggle("selected", b === t)); return applyGameFilter(); }
     if (d.mult) { S.up.mult = Number(d.mult); S.up.result = null; S.up.angle = null; return render(); }
     if (d.mines) { S.mn.count = Number(d.mines); return render(); }
@@ -754,6 +770,7 @@
       return act(async () => { const r = await api("/api/account", { action: "take_break", hours: Number(d.break) }); S.me.excluded_until = r.excluded_until; toast("Перерыв включён"); render(); });
     }
     switch (d.action) {
+      case "back": goBack(); break;
       case "age-confirm": localStorage.setItem("marnusgrade-age-ok", "1"); S.route = "home"; render(); break;
       case "upgrade": playUpgrade(); break;
       case "cr-start": crashStart(); break;
@@ -820,6 +837,7 @@
     render();
     if (!tg || !tg.initData) { S.gate = true; return render(); }
     try { tg.ready(); tg.expand(); } catch (_) {}
+    try { tg.BackButton.onClick(goBack); } catch (_) {}
     try {
       const me = await api("/api/me");
       S.me = me; S.cfg = me.config; S.ready = true;

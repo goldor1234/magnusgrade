@@ -313,6 +313,10 @@
     .slot-display { margin: 12px auto 0; text-align: center; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; letter-spacing: .12em; color: #f5d36b; background: #1a1305; border: 1px solid #5a4a1d; border-radius: 10px; padding: 9px 10px; text-shadow: 0 0 8px rgba(245,211,107,.5); }
     .slot-machine.win .slot-display { border-color: #f5d36b; animation: displayglow .5s ease-in-out 4; }
     @keyframes displayglow { 50% { box-shadow: 0 0 16px rgba(245,211,107,.8); text-shadow: 0 0 14px #f5d36b; } }
+
+    .back-btn { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 12px; padding: 8px 16px 8px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text, #fff); font: inherit; font-size: 14px; cursor: pointer; }
+    .back-btn span { font-size: 20px; line-height: 1; margin-top: -2px; }
+    .back-btn:active { transform: scale(.96); }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
     }
@@ -330,6 +334,6 @@
   </div>
   <nav class="bottom-nav" id="bottomNav" aria-label="Основная навигация"></nav>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script defer src="./app.js?v=20261130-3"></script>
+  <script defer src="./app.js?v=20261130-4"></script>
 </body>
 </html>
