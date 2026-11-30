@@ -12,7 +12,7 @@
     up: { mult: 2, busy: false, result: null, angle: null },
     cr: { view: null, recent: [], t0: 0, busy: false, auto: "", poll: 0, raf: 0 },
     mn: { view: null, busy: false, count: 3 },
-    rl: { pick: "red", busy: false, result: null, last: [] },
+    rl: { pick: "red", busy: false, result: null, last: [], wheel: 0 },
     sl: { reels: ["🍒", "🍋", "🔔"], busy: false, result: null },
     wal: null, hist: { items: [], more: false, loading: false }, bonus: null, ref: null, fair: null,
     dep: { method: null, amount: 1000, bonus: true, created: null, poll: 0 },
@@ -298,28 +298,89 @@
   }
 
   // ---------- Рулетка ----------
+  // порядок чисел на европейском колесе по часовой стрелке
+  const WHEEL = [0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33, 1, 20, 14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26];
+  const REDS = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
+  const WHEEL_STEP = 360 / WHEEL.length;
+  const R_TRACK = 137, R_POCKET = 109; // радиус дорожки шарика и ячейки
+  const polar = (r, deg) => [150 + r * Math.sin((deg * Math.PI) / 180), 150 - r * Math.cos((deg * Math.PI) / 180)];
+  const pocketColor = (n) => (n === 0 ? "#2c7a43" : REDS.has(n) ? "#a82a2a" : "#161616");
+  function wheelSvg(angle, hit, ballVisible, center) {
+    const pocket = (n, i, hot) => {
+      const c = i * WHEEL_STEP, a0 = c - WHEEL_STEP / 2, a1 = c + WHEEL_STEP / 2;
+      const [x1, y1] = polar(126, a0), [x2, y2] = polar(126, a1), [x3, y3] = polar(92, a1), [x4, y4] = polar(92, a0);
+      const d = `M${x1.toFixed(2)} ${y1.toFixed(2)}A126 126 0 0 1 ${x2.toFixed(2)} ${y2.toFixed(2)}L${x3.toFixed(2)} ${y3.toFixed(2)}A92 92 0 0 0 ${x4.toFixed(2)} ${y4.toFixed(2)}Z`;
+      return `<path d="${d}" fill="${pocketColor(n)}" stroke="${hot ? "#f5d36b" : "#3a3a3a"}" stroke-width="${hot ? 2.6 : 1}"/>`;
+    };
+    const labels = WHEEL.map((n, i) => { const c = i * WHEEL_STEP, [x, y] = polar(109, c);
+      return `<text x="${x.toFixed(2)}" y="${y.toFixed(2)}" transform="rotate(${c.toFixed(2)} ${x.toFixed(2)} ${y.toFixed(2)})" text-anchor="middle" dominant-baseline="central" font-size="10" font-weight="700" fill="#fff">${n}</text>`; }).join("");
+    const hot = hit == null ? "" : pocket(hit, WHEEL.indexOf(hit), true);
+    const [bx, by] = polar(R_POCKET, 0);
+    return `<svg viewBox="0 0 300 300" class="wheel-svg" aria-label="Колесо рулетки">
+      <circle cx="150" cy="150" r="148" fill="#1d1d1d" stroke="#4a4a4a" stroke-width="2"/><circle cx="150" cy="150" r="137" fill="none" stroke="#2a2a2a" stroke-width="12"/>
+      <g id="wheelG" transform="rotate(${angle} 150 150)">${WHEEL.map((n, i) => pocket(n, i, false)).join("")}${hot}${labels}
+        <circle cx="150" cy="150" r="90" fill="#101010" stroke="#333"/>
+        <g stroke="#555" stroke-width="3" stroke-linecap="round"><line x1="150" y1="104" x2="150" y2="196"/><line x1="104" y1="150" x2="196" y2="150"/></g>
+        <g fill="#c9a94f"><circle cx="150" cy="100" r="5"/><circle cx="150" cy="200" r="5"/><circle cx="100" cy="150" r="5"/><circle cx="200" cy="150" r="5"/></g></g>
+      <circle cx="150" cy="150" r="40" fill="#0b0b0b" stroke="#444"/>
+      <text id="wheelCenter" x="150" y="150" text-anchor="middle" dominant-baseline="central" font-size="${center.length > 2 ? 18 : 30}" font-weight="800" fill="${center.color || "#fff"}">${center.text}</text>
+      <circle id="rlBall" cx="${bx.toFixed(2)}" cy="${by.toFixed(2)}" r="5.5" fill="#fff" style="opacity:${ballVisible ? 1 : 0};filter:drop-shadow(0 0 4px #fff)"/>
+      <path d="M150 0 L141 -14 L159 -14 Z" fill="#f5d36b" transform="translate(0 14)"/></svg>`;
+  }
   function roulette() {
     const r = S.rl, pick = cfg().roulette.find((p) => p.id === r.pick);
-    const ball = r.result ? `<div class="roul-ball ${r.result.color}">${r.result.n}</div>` : `<div class="roul-ball">?</div>`;
-    return `${head("Рулетка", "Европейская · одно зеро")}${ball}
+    const center = r.busy ? { text: "…" } : r.result ? { text: String(r.result.n), color: r.result.color === "red" ? "#ff8a8a" : r.result.color === "green" ? "#8fd18f" : "#fff" } : { text: "?" };
+    return `${head("Рулетка", "Европейская · одно зеро")}
+      <div class="wheel-wrap">${wheelSvg(r.wheel || 0, r.busy ? null : r.result ? r.result.n : null, r.busy || !!r.result, center)}</div>
       <p class="center-note">${r.last.length ? "Последние в этой сессии: " + r.last.map((x) => `<span class="roul-chip ${x.color}">${x.n}</span>`).join("") : "Сделайте первую ставку"}</p>
       <div class="form-block"><label class="section-label">Ваш прогноз</label>
-        <div class="options-3">${cfg().roulette.map((p) => `<button class="option-card ${r.pick === p.id ? "selected" : ""}" data-pick="${p.id}"><strong>${p.label}</strong><small>×${p.mult}</small></button>`).join("")}</div></div>
+        <div class="options-3">${cfg().roulette.map((p) => `<button class="option-card ${r.pick === p.id ? "selected" : ""}" data-pick="${p.id}" ${r.busy ? "disabled" : ""}><strong>${p.label}</strong><small>×${p.mult}</small></button>`).join("")}</div></div>
       <div class="form-block">${betTools(r.busy)}</div>
       <div class="summary-row"><span>При выигрыше</span><strong id="rlWin">${money(S.bet * pick.mult)}</strong></div>
       <button class="primary-btn" data-action="roulette" ${r.busy ? "disabled" : ""}>${r.busy ? "Крутим…" : `Поставить ${money(S.bet)}`}</button>
-      ${resultCard(r.result && { win: r.result.win, title: r.result.win ? `Выигрыш +${money(r.result.payout)}` : `Проигрыш −${money(S.bet)}`, sub: `Выпало ${r.result.n} · раунд #${r.result.round}` })}
+      ${resultCard(r.result && !r.busy && { win: r.result.win, title: r.result.win ? `Выигрыш +${money(r.result.payout)}` : `Проигрыш −${money(r.result.bet)}`, sub: `Выпало ${r.result.n} · раунд #${r.result.round}` })}
       <p class="minor-note">Выплаты как в классической рулетке (ноль забирает ставки на 50/50)</p>`;
   }
+  /** Колесо и шарик крутятся, пока сервер считает; затем шарик тормозит и падает в ячейку, выбранную сервером. */
   async function playRoulette() {
-    const r = S.rl; if (r.busy) return; clampBet(); r.busy = true; r.result = null; render();
-    await act(async () => {
-      const d = await api("/api/game", { game: "roulette", bet: S.bet, pick: r.pick });
-      await new Promise((ok) => setTimeout(ok, 450));
-      setBalance(d.balance); r.result = { n: d.n, color: d.color, win: d.win, payout: d.payout, round: d.round };
-      r.last = [{ n: d.n, color: d.color }, ...r.last].slice(0, 8);
+    const r = S.rl; if (r.busy) return; clampBet();
+    const bet = S.bet; r.busy = true; r.result = null; render();
+    const wg = $("#wheelG"), ball = $("#rlBall"), reduce = reducedMotion();
+    let wa = r.wheel || 0, ba = 0, spinning = true, raf = 0, last = performance.now();
+    const setWheel = (a) => wg && wg.setAttribute("transform", `rotate(${a} 150 150)`);
+    const setBall = (ang, rad) => { if (!ball) return; const p = polar(rad, ang); ball.setAttribute("cx", p[0].toFixed(2)); ball.setAttribute("cy", p[1].toFixed(2)); };
+    const spin = (now) => { if (!spinning) return; const dt = (now - last) / 1000; last = now; wa += 200 * dt; ba -= 420 * dt; setWheel(wa); setBall(ba, R_TRACK); raf = requestAnimationFrame(spin); };
+    if (!reduce) { setBall(0, R_TRACK); raf = requestAnimationFrame(spin); haptic("tick"); }
+    let d;
+    try {
+      [d] = await Promise.all([api("/api/game", { game: "roulette", bet, pick: r.pick }), new Promise((ok) => setTimeout(ok, reduce ? 0 : 1000))]);
+    } catch (e) {
+      spinning = false; cancelAnimationFrame(raf); r.busy = false; r.wheel = wa % 360;
+      if (e.status === 401) S.gate = true; else toast(e.message);
+      render(); return;
+    }
+    spinning = false; cancelAnimationFrame(raf);
+    // выбранная сервером ячейка должна остановиться под маркером сверху, шарик — лечь в неё
+    const theta = WHEEL.indexOf(d.n) * WHEEL_STEP;
+    const w0 = wa % 360, wTotal = 360 + ((((-theta - w0) % 360) + 360) % 360);
+    const b0 = ba % 360, bTotal = 1080 + ((b0 + 360) % 360);
+    const dur = reduce ? 0 : 4800;
+    await new Promise((done) => {
+      const t0 = performance.now();
+      const step = (now) => {
+        const p = dur ? Math.min(1, (now - t0) / dur) : 1;
+        setWheel(w0 + wTotal * (1 - Math.pow(1 - p, 3)));
+        const sm = Math.min(1, Math.max(0, (p - 0.7) / 0.25)), drop = sm * sm * (3 - 2 * sm); // шарик скатывается в ячейку к концу
+        setBall(b0 - bTotal * (1 - Math.pow(1 - p, 5)), R_TRACK + (R_POCKET - R_TRACK) * drop);
+        if (p < 1) requestAnimationFrame(step); else done();
+      };
+      requestAnimationFrame(step);
     });
-    r.busy = false; render();
+    r.wheel = (w0 + wTotal) % 360;
+    setBalance(d.balance);
+    r.result = { n: d.n, color: d.color, win: d.win, payout: d.payout, round: d.round, bet };
+    r.last = [{ n: d.n, color: d.color }, ...r.last].slice(0, 8);
+    r.busy = false; haptic(d.win ? "success" : "error"); render();
   }
 
   // ---------- Слоты ----------
