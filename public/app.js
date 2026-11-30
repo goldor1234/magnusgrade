@@ -5,7 +5,7 @@
   const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
 
   const S = {
-    route: localStorage.getItem("Magnusgrade-age-ok") === "1" ? "home" : "welcome",
+    route: localStorage.getItem("marnusgrade-age-ok") === "1" ? "home" : "welcome",
     tab: "home", ready: false, gate: false, me: null, cfg: null,
     balance: 0, withdrawable: 0, bonusLocked: 0,
     bet: 100, filter: "Все", search: "", histFilter: "Все",
@@ -13,7 +13,7 @@
     cr: { view: null, recent: [], t0: 0, busy: false, auto: "", poll: 0, raf: 0 },
     mn: { view: null, busy: false, count: 3 },
     rl: { pick: "red", busy: false, result: null, last: [], wheel: 0 },
-    sl: { reels: ["🍒", "🍋", "🔔"], busy: false, result: null },
+    sl: { busy: false, result: null, cycles: null, y: null },
     wal: null, hist: { items: [], more: false, loading: false }, bonus: null, ref: null, fair: null,
     dep: { method: null, amount: 1000, bonus: true, created: null, poll: 0 },
     wd: { type: "requisites", details: "", amount: 1000 },
@@ -70,7 +70,7 @@
     <span class="game-art">${g.art}</span><span class="game-name">${g.title}</span><span class="game-desc">${g.desc}</span></button>`;
   const dial = (chance, label = "шанс успеха", o = {}) => {
     const c = 2 * Math.PI * 83;
-    const center = o.center || (label === "MagnusGrade" ? '<img class="dial-logo" src="./Magnusgrade-mark.png" alt="MagnusGrade">' : `<strong>${chance}%</strong><small>${label}</small>`);
+    const center = o.center || (label === "MagnusGrade" ? '<img class="dial-logo" src="./marnusgrade-mark.png" alt="MagnusGrade">' : `<strong>${chance}%</strong><small>${label}</small>`);
     const ptr = o.ptr != null ? `<div class="dial-ptr" id="dialPtr" style="transform:rotate(${o.ptr}deg)"><i></i></div>` : "";
     return `<div class="round-center"><div class="dial ${o.cls || ""}" aria-label="${chance}%"><svg viewBox="0 0 220 220" aria-hidden="true">
       <circle class="dial-track" cx="110" cy="110" r="83"/><circle class="dial-glow" cx="110" cy="110" r="63"/>
@@ -92,7 +92,7 @@
     return `${head("Игра начинается здесь", "Твой ход. Твои правила.")}
       <button class="hero" data-route="deposit" style="width:100%;text-align:left">
         <span class="hero-eyebrow">Бонус к депозиту</span><h2>Больше игры.<br>Больше моментов.</h2>
-        <span class="chip-light">Бонус +${b.pct}%</span><img class="hero-mark" src="./Magnusgrade-mark.png" alt=""></button>
+        <span class="chip-light">Бонус +${b.pct}%</span><img class="hero-mark" src="./marnusgrade-mark.png" alt=""></button>
       ${section("Оригинальные игры", "Все →", "games")}<div class="game-grid">${games.map(gameCard).join("")}</div>
       <p class="minor-note">18+ · Играйте ответственно</p>`;
   }
@@ -100,7 +100,7 @@
     return `<div class="games-page">${head("Все игры", "Найди свой ритм")}
       <label class="search-box"><span aria-hidden="true">⌕</span><input id="gameSearch" type="search" placeholder="Название игры" value="${esc(S.search)}"></label>
       <div class="pills">${["Все", "Оригинальные", "Слоты"].map((x) => `<button class="pill ${S.filter === x ? "selected" : ""}" data-filter="${x}">${x}</button>`).join("")}</div>
-      <p class="overline">MagnusGRADE ORIGINALS</p>
+      <p class="overline">MAGNUSGRADE ORIGINALS</p>
       <div class="game-grid" id="filteredGames">${games.map(gameCard).join("")}</div>
       <button class="wide-card" style="width:100%;margin-top:18px" data-route="fair"><span>Проверяемая честность<small class="sub">Каждый раунд можно перепроверить</small></span><span class="arrow">→</span></button></div>`;
   }
@@ -383,27 +383,84 @@
     r.busy = false; haptic(d.win ? "success" : "error"); render();
   }
 
-  // ---------- Слоты ----------
+  // ---------- Слоты (игровой автомат) ----------
+  const CELL = 72, CYCLE = 12; // высота ячейки, символов в барабане
+  const shuffle = (arr) => { for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; };
+  // барабан — замкнутая лента: каждый символ встречается дважды (только для вида, выплату определяет сервер)
+  const makeCycle = () => shuffle([...cfg().slots.symbols, ...cfg().slots.symbols]);
+  function slotInit() {
+    const s = S.sl;
+    if (!s.cycles) { s.cycles = [makeCycle(), makeCycle(), makeCycle()]; s.y = [0, 4 * CELL, 8 * CELL]; }
+  }
+  const reelStrip = (cycle) => [...cycle, ...cycle, ...cycle].map((x) => `<div class="reel-cell">${x}</div>`).join("");
+  const reelOffset = (y) => -(CYCLE * CELL + (((y % (CYCLE * CELL)) + CYCLE * CELL) % (CYCLE * CELL)));
   function slots() {
-    const s = S.sl, c = cfg().slots;
+    slotInit();
+    const s = S.sl, c = cfg().slots, won = s.result && !s.busy && s.result.win;
+    const lights = Array.from({ length: 14 }, (_, i) => `<i style="--i:${i}"></i>`).join("");
     return `${head("Слоты", `Три барабана · возврат ${c.rtp}%`)}
-      <div class="slot-reels">${s.reels.map((x) => `<div class="slot-reel ${s.busy ? "spin" : ""}">${x}</div>`).join("")}</div>
-      ${betTools(s.busy)}
+      <div class="slot-machine ${s.busy ? "spinning" : ""} ${won ? "win" : ""}">
+        <div class="slot-marquee"><span>MAGNUS SLOTS</span><div class="slot-lights">${lights}</div></div>
+        <div class="slot-body">
+          <div class="slot-window"><div class="slot-reels">${[0, 1, 2].map((i) => `<div class="reel"><div class="reel-strip" id="reel${i}" style="transform:translateY(${reelOffset(s.y[i])}px)">${reelStrip(s.cycles[i])}</div></div>`).join("")}</div>
+            <div class="slot-payline"><span>▶</span><span>◀</span></div><div class="slot-shade"></div></div>
+          <button class="slot-lever ${s.busy ? "pulled" : ""}" data-action="slots" aria-label="Рычаг: крутить" ${s.busy ? "disabled" : ""}><span class="lever-stick"></span><span class="lever-knob"></span></button>
+        </div>
+        <div class="slot-display">${s.busy ? "КРУТИМ…" : s.result ? (s.result.win ? `ВЫИГРЫШ +${money(s.result.payout)}` : "НЕ ПОВЕЗЛО") : "ТЯНИТЕ РЫЧАГ"}</div>
+      </div>
+      <div style="margin-top:16px">${betTools(s.busy)}</div>
       <button class="primary-btn" style="margin-top:14px" data-action="slots" ${s.busy ? "disabled" : ""}>${s.busy ? "Крутим…" : `Крутить за ${money(S.bet)}`}</button>
-      ${resultCard(s.result && { win: s.result.win, title: s.result.win ? `Выигрыш +${money(s.result.payout)} (×${s.result.mult})` : "Не повезло", sub: `Раунд #${s.result.round}` })}
+      ${resultCard(s.result && !s.busy && { win: s.result.win, title: s.result.win ? `Выигрыш +${money(s.result.payout)} (×${s.result.mult})` : `Проигрыш −${money(s.result.bet)}`, sub: `Раунд #${s.result.round} · засчитывается только средняя линия` })}
       <p class="section-label" style="margin-top:18px">Таблица выплат (за три одинаковых)</p>
       <div class="paytable">${c.symbols.map((sym, i) => `<span>${sym} ${sym} ${sym}</span><span>×${c.triple[i]}</span>`).join("")}<span>🍒 🍒 + любой</span><span>×${c.two_cherries}</span></div>`;
   }
+  /** Барабаны крутятся, пока сервер считает; затем останавливаются слева направо точно на выпавших символах. */
   async function playSlots() {
-    const s = S.sl; if (s.busy) return; clampBet(); s.busy = true; s.result = null; render();
-    const sym = cfg().slots.symbols;
-    const spinTimer = setInterval(() => { s.reels = s.reels.map(() => sym[Math.floor(Math.random() * sym.length)]); $$(".slot-reel").forEach((el, i) => (el.textContent = s.reels[i])); }, 90);
-    await act(async () => {
-      const d = await api("/api/game", { game: "slots", bet: S.bet });
-      await new Promise((ok) => setTimeout(ok, 700));
-      s.reels = d.reels; setBalance(d.balance); s.result = { win: d.win, payout: d.payout, mult: d.mult, round: d.round };
+    slotInit();
+    const s = S.sl; if (s.busy) return; clampBet();
+    const bet = S.bet; s.busy = true; s.result = null; render();
+    const reduce = reducedMotion(), L = CYCLE * CELL;
+    const el = [0, 1, 2].map((i) => $("#reel" + i));
+    const y = [...s.y];
+    let spinning = true, raf = 0, last = performance.now();
+    const paint = (i) => el[i] && (el[i].style.transform = `translateY(${reelOffset(y[i])}px)`);
+    const loop = (now) => { if (!spinning) return; const dt = (now - last) / 1000; last = now; for (let i = 0; i < 3; i++) { y[i] += 1500 * dt; paint(i); } raf = requestAnimationFrame(loop); };
+    if (!reduce) { raf = requestAnimationFrame(loop); haptic("tick"); }
+    let d;
+    try {
+      [d] = await Promise.all([api("/api/game", { game: "slots", bet }), new Promise((ok) => setTimeout(ok, reduce ? 0 : 1100))]);
+    } catch (e) {
+      spinning = false; cancelAnimationFrame(raf); s.busy = false; s.y = y;
+      if (e.status === 401) S.gate = true; else toast(e.message);
+      render(); return;
+    }
+    spinning = false; cancelAnimationFrame(raf);
+    // для каждого барабана выбираем позицию на ленте с нужным символом посередине и тормозим до неё
+    const plan = [0, 1, 2].map((i) => {
+      const cyc = s.cycles[i], spots = cyc.map((x, k) => (x === d.reels[i] ? k : -1)).filter((k) => k >= 0);
+      const k = spots[Math.floor(Math.random() * spots.length)];
+      const target = (((k - 1) * CELL) % L + L) % L; // символ k на средней строке
+      const y0 = y[i], total = 2 * L + i * L + ((((target - y0) % L) + L) % L);
+      return { y0, total, delay: i * 450, dur: 1300 + i * 150 };
     });
-    clearInterval(spinTimer); s.busy = false; render();
+    await new Promise((done) => {
+      const t0 = performance.now();
+      const step = (now) => {
+        let all = true;
+        for (let i = 0; i < 3; i++) {
+          const pl = plan[i], p = reduce ? 1 : Math.min(1, Math.max(0, (now - t0 - pl.delay) / pl.dur));
+          const c1 = 1.1, ease = 1 + (c1 + 1) * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2); // easeOutBack: небольшой «отскок» в конце
+          y[i] = pl.y0 + pl.total * (p >= 1 ? 1 : ease); paint(i);
+          if (p < 1) all = false; else if (!pl.stopped) { pl.stopped = true; haptic("tick"); }
+        }
+        if (all) done(); else requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+    s.y = [0, 1, 2].map((i) => ((plan[i].y0 + plan[i].total) % L + L) % L);
+    setBalance(d.balance);
+    s.result = { win: d.win, payout: d.payout, mult: d.mult, round: d.round, bet };
+    s.busy = false; haptic(d.win ? "success" : "error"); render();
   }
 
   // ---------- Кошелёк ----------
@@ -618,14 +675,14 @@
   // ---------- вход / блокировки ----------
   function welcome() {
     return `<section class="welcome">
-      <div class="welcome-top"><div class="brand"><img class="brand-mark" src="./Magnusgrade-mark.png" alt=""><span class="brand-name">MagnusGrade</span></div><span class="age-chip">18+</span></div>
+      <div class="welcome-top"><div class="brand"><img class="brand-mark" src="./marnusgrade-mark.png" alt=""><span class="brand-name">MagnusGrade</span></div><span class="age-chip">18+</span></div>
       <h1>Всё решает<br>твой ход.</h1><p class="lead">Чистая игра. Ничего лишнего.</p>
       ${dial(45, "MagnusGrade")}
       <div class="game-types">UPGRADE　/　CRASH　/　MINES　/　ROULETTE　/　SLOTS</div>
       <button class="primary-btn" data-action="age-confirm">Мне есть 18 — продолжить</button>
       <p class="minor-note">Нажимая кнопку, вы подтверждаете совершеннолетие<br>и принимаете правила и политику конфиденциальности.</p>
       <p class="minor-note">Играйте ответственно. Установите личные лимиты.</p>
-      <div class="welcome-footer">MagnusGRADE　/　TELEGRAM MINI APP</div></section>`;
+      <div class="welcome-footer">MAGNUSGRADE　/　TELEGRAM MINI APP</div></section>`;
   }
   const gate = (title, text) => `<section class="gate"><h1>${title}</h1><p>${text}</p></section>`;
 
@@ -697,7 +754,7 @@
       return act(async () => { const r = await api("/api/account", { action: "take_break", hours: Number(d.break) }); S.me.excluded_until = r.excluded_until; toast("Перерыв включён"); render(); });
     }
     switch (d.action) {
-      case "age-confirm": localStorage.setItem("Magnusgrade-age-ok", "1"); S.route = "home"; render(); break;
+      case "age-confirm": localStorage.setItem("marnusgrade-age-ok", "1"); S.route = "home"; render(); break;
       case "upgrade": playUpgrade(); break;
       case "cr-start": crashStart(); break;
       case "cr-cash": crashCash(); break;
@@ -768,7 +825,7 @@
       S.me = me; S.cfg = me.config; S.ready = true;
       setBalance(me.balance); S.withdrawable = me.withdrawable; S.bonusLocked = me.bonus_locked;
       S.bet = Math.max(me.config.min_bet, 100);
-      if (S.route === "welcome" && localStorage.getItem("Magnusgrade-age-ok") === "1") S.route = "home";
+      if (S.route === "welcome" && localStorage.getItem("marnusgrade-age-ok") === "1") S.route = "home";
       render();
       // продолжение незавершённых раундов
       const [c, m] = await Promise.allSettled([api("/api/game", { game: "crash", action: "state" }), api("/api/game", { game: "mines", action: "state" })]);

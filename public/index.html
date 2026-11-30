@@ -265,10 +265,6 @@
     .result-card strong { display: block; font-size: 22px; }
     .result-card small { color: var(--muted); font-size: 11px; }
     .result-card.win { border-color: #4f7a4f; } .result-card.lose { border-color: #6a3a3a; }
-    .slot-reels { display: flex; gap: 10px; justify-content: center; margin: 18px 0; }
-    .slot-reel { width: 88px; height: 98px; display: grid; place-items: center; font-size: 46px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); }
-    .slot-reel.spin { animation: reelspin .12s linear infinite; }
-    @keyframes reelspin { 0% { transform: translateY(-5px); opacity: .6; } 50% { transform: translateY(5px); opacity: 1; } 100% { transform: translateY(-5px); opacity: .6; } }
     .wheel-wrap { width: min(80vw, 310px); margin: 10px auto 6px; }
     .wheel-svg { width: 100%; height: auto; overflow: visible; display: block; }
     .roul-ball { width: 92px; height: 92px; margin: 14px auto; border-radius: 50%; display: grid; place-items: center; font-size: 36px; font-weight: 800; background: #242424; }
@@ -291,6 +287,32 @@
     .dial.win { animation: dialpop .5s ease-out; } .dial.lose { animation: dialshake .4s ease-out; }
     @keyframes dialpop { 0% { transform: scale(1); } 40% { transform: scale(1.06); } 100% { transform: scale(1); } }
     @keyframes dialshake { 0%,100% { transform: translateX(0); } 20% { transform: translateX(-6px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(3px); } }
+
+    .slot-machine { position: relative; max-width: 340px; margin: 6px auto 0; padding: 12px 12px 14px; border-radius: 26px; background: linear-gradient(160deg, #2c2c2c, #101010 55%, #1f1f1f); border: 2px solid #4a4a4a; box-shadow: 0 10px 30px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.12); }
+    .slot-marquee { text-align: center; padding: 8px 0 12px; }
+    .slot-marquee span { font-weight: 800; letter-spacing: .28em; font-size: 15px; color: #f5d36b; text-shadow: 0 0 10px rgba(245,211,107,.45); }
+    .slot-lights { display: flex; justify-content: space-between; margin-top: 8px; padding: 0 6px; }
+    .slot-lights i { width: 8px; height: 8px; border-radius: 50%; background: #5a4a1d; animation: slotblink 1.4s infinite; animation-delay: calc(var(--i) * .1s); }
+    .slot-machine.spinning .slot-lights i, .slot-machine.win .slot-lights i { animation-duration: .35s; background: #f5d36b; }
+    @keyframes slotblink { 0%, 100% { background: #5a4a1d; box-shadow: none; } 50% { background: #f5d36b; box-shadow: 0 0 8px #f5d36b; } }
+    .slot-body { display: flex; align-items: center; gap: 10px; }
+    .slot-window { position: relative; flex: 1; border-radius: 16px; background: #050505; border: 3px solid #5a5a5a; box-shadow: inset 0 0 18px #000; overflow: hidden; }
+    .slot-reels { display: flex; gap: 4px; padding: 0 4px; background: #333; }
+    .reel { flex: 1; height: 216px; overflow: hidden; background: linear-gradient(#0a0a0a, #1b1b1b 50%, #0a0a0a); }
+    .reel-strip { will-change: transform; }
+    .reel-cell { height: 72px; display: grid; place-items: center; font-size: 40px; line-height: 1; }
+    .slot-machine.spinning .reel-strip { filter: blur(1.6px); }
+    .slot-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(#000c, transparent 32%, transparent 68%, #000c); }
+    .slot-payline { position: absolute; left: 0; right: 0; top: 50%; height: 72px; transform: translateY(-50%); border-top: 2px solid rgba(245,211,107,.55); border-bottom: 2px solid rgba(245,211,107,.55); display: flex; justify-content: space-between; align-items: center; pointer-events: none; color: #f5d36b; font-size: 11px; padding: 0 2px; }
+    .slot-machine.win .slot-payline { border-color: #f5d36b; box-shadow: 0 0 18px rgba(245,211,107,.8), inset 0 0 18px rgba(245,211,107,.35); animation: slotwin .5s ease-in-out 4; }
+    @keyframes slotwin { 50% { background: rgba(245,211,107,.18); } }
+    .slot-lever { position: relative; width: 34px; height: 130px; flex: none; background: none; border: 0; padding: 0; cursor: pointer; }
+    .lever-stick { position: absolute; left: 14px; top: 22px; width: 7px; height: 86px; border-radius: 4px; background: linear-gradient(90deg, #777, #ddd, #777); transform-origin: 50% 100%; transition: transform .25s ease-out; }
+    .lever-knob { position: absolute; left: 4px; top: 0; width: 26px; height: 26px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ff9a9a, #b01e1e 70%); box-shadow: 0 3px 8px rgba(0,0,0,.6); transition: transform .25s ease-out; }
+    .slot-lever.pulled .lever-knob { transform: translateY(70px); } .slot-lever.pulled .lever-stick { transform: scaleY(.25); }
+    .slot-display { margin: 12px auto 0; text-align: center; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; letter-spacing: .12em; color: #f5d36b; background: #1a1305; border: 1px solid #5a4a1d; border-radius: 10px; padding: 9px 10px; text-shadow: 0 0 8px rgba(245,211,107,.5); }
+    .slot-machine.win .slot-display { border-color: #f5d36b; animation: displayglow .5s ease-in-out 4; }
+    @keyframes displayglow { 50% { box-shadow: 0 0 16px rgba(245,211,107,.8); text-shadow: 0 0 14px #f5d36b; } }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
     }
@@ -299,7 +321,7 @@
 <body>
   <div class="app-shell">
     <header class="brand-row" id="brandRow">
-      <div class="brand"><img class="brand-mark" src="./Magnusgrade-mark.png" alt=""><span class="brand-name">MagnusGrade</span></div>
+      <div class="brand"><img class="brand-mark" src="./marnusgrade-mark.png" alt=""><span class="brand-name">MagnusGrade</span></div>
       <button class="balance-pill" type="button" data-route="deposit" aria-label="Пополнить баланс">
         <span id="headerBalance">0 ₽</span><span class="plus">＋</span>
       </button>
@@ -308,6 +330,6 @@
   </div>
   <nav class="bottom-nav" id="bottomNav" aria-label="Основная навигация"></nav>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script defer src="./app.js?v=20261130-2"></script>
+  <script defer src="./app.js?v=20261130-3"></script>
 </body>
 </html>
