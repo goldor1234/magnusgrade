@@ -15,7 +15,7 @@ async function call(method: string, params: Record<string, any>) {
 export const createInvoice = (depositId: number, amountRub: number, returnUrl: string) =>
   call("createInvoice", {
     currency_type: "fiat", fiat: "RUB", amount: String(amountRub),
-    description: `Пополнение MarnusGrade #${depositId}`,
+    description: `Пополнение MagnusGrade #${depositId}`,
     payload: String(depositId), expires_in: 3600, allow_comments: false, allow_anonymous: false,
     paid_btn_name: "callback", paid_btn_url: returnUrl,
   });
